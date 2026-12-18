@@ -25,6 +25,7 @@ const K = {
   bus: process.env.SEOUL_BUS_KEY || process.env.DATA_GO_KR_KEY || '', // 서울 버스(공공데이터포털 키)
   naverId: process.env.NAVER_CLIENT_ID || '',      // 네이버 클라우드 Maps (길찾기·스트리트뷰)
   naverSecret: process.env.NAVER_CLIENT_SECRET || '',
+  google: process.env.GOOGLE_MAPS_KEY || '',        // 구글 지도 JS API 브라우저 키(리퍼러 제한 필수) — 2D 지도
   referer: process.env.VWORLD_DOMAIN || 'http://localhost', // 브이월드 키에 등록한 도메인
 };
 
@@ -88,7 +89,7 @@ const api = {
   status: async () => ({
     vworld: !!K.vworld, vworldTiles: !!K.vworld, register: !!(K.dataGo && K.vworld), tour: !!K.dataGo, store: !!K.dataGo,
     medical: !!K.dataGo, bus: !!K.bus, naverRoute: !!(K.naverId && K.naverSecret), naverPano: !!K.naverId, naverMap: !!(K.naverId && K.naverSecret), subwayLive: !!K.subway,
-    naverClientId: K.naverId || null, feedback: true, visitors: true,
+    naverClientId: K.naverId || null, googleMap: !!K.google, googleMapsKey: K.google || null, feedback: true, visitors: true,
   }),
 
   // 장소 검색 (브이월드 검색 API 2.0)
@@ -498,5 +499,5 @@ createServer(async (req, res) => {
 }).listen(port, async () => {
   const s = await api.status();
   console.log(`Map3D Studio: http://localhost:${port}/`);
-  console.log('공공데이터 키:', Object.entries(s).filter(([k]) => !['feedback', 'visitors', 'naverClientId'].includes(k)).map(([k, v]) => `${k}=${v ? '있음' : '없음(공개 데이터로 대체)'}`).join(', '));
+  console.log('공공데이터 키:', Object.entries(s).filter(([k]) => !['feedback', 'visitors', 'naverClientId', 'googleMapsKey'].includes(k)).map(([k, v]) => `${k}=${v ? '있음' : '없음(공개 데이터로 대체)'}`).join(', '));
 });

@@ -222,6 +222,7 @@ function facadeMaterial(uniforms) {
       .replace('#include <common>', `#include <common>
 uniform float uNight;
 uniform float uTime;
+uniform float uUsage; // 건물 용도 색 보기: 창 무늬를 옅게, 제 색으로 살짝 빛나게
 varying float vSel;
 varying vec2 vStyle;
 varying vec4 vInfo;
@@ -260,7 +261,7 @@ if (vInfo.w < 2.5) {
     vec3 glass = mix(tint, tint + vec3(0.2), rnd * (glassy ? 0.25 : 0.6)) * (0.75 + 0.25 * smoothstep(-0.2, 0.6, n.x * 0.3 + n.z * 0.5));
     // 커튼월은 위로 갈수록 하늘이 비쳐 밝아진다
     if (glassy) glass = mix(glass, vec3(0.70, 0.80, 0.88), 0.35 * clamp(h / max(H, 1.0), 0.0, 1.0));
-    diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * (glassy ? 0.9 : 0.78));
+    diffuseColor.rgb = mix(diffuseColor.rgb, glass, win * (glassy ? 0.9 : 0.78) * (1.0 - 0.6 * uUsage));
     // 아파트: 층마다 흰 발코니 난간 띠
     if (apt) { float rail = smoothstep(0.02, 0.05, fv) * (1.0 - smoothstep(0.24, 0.27, fv)) * (1.0 - ground) * lod; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.90), rail * 0.75); }
     // 벽 아래는 땅에 가려 어둡고(주변광 가림), 위로 갈수록 하늘빛을 더 받는다
@@ -277,9 +278,9 @@ if (vInfo.w < 2.5) {
     diffuseColor.rgb *= 0.9; // 옥상 기계실 벽
   }
 }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.28 * uUsage;\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
   };
-  m.customProgramCacheKey = () => 'facade-v3';
+  m.customProgramCacheKey = () => 'facade-v4';
   return m;
 }
 
@@ -293,7 +294,7 @@ export class BuildingLayer {
     this.paint = new Map();      // 건물 번호 → 색 id 또는 CSS 색
     this.paintOrder = [];        // 칠한 순서 (번호 매기기)
     this.selected = new Set();
-    this.usageOn = false;
+    this.usageOn = false; // set usageOn: 셰이더에도 알린다
     this.usageEnabled = new Set();
     const geos = [];
     this.starts = [];
@@ -375,7 +376,7 @@ export class BuildingLayer {
     this.colorAttr = merged.attributes.color;
     this.selAttr = new THREE.BufferAttribute(new Float32Array(merged.attributes.position.count), 1);
     merged.setAttribute('aSel', this.selAttr);
-    this.mesh = new THREE.Mesh(merged, facadeMaterial(this.uniforms = { uNight: { value: 0 }, uTime: { value: 0 } }));
+    this.mesh = new THREE.Mesh(merged, facadeMaterial(this.uniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uUsage: { value: this._usageOn ? 1 : 0 } }));
     // 모서리 윤곽선: 건물 모양이 또렷하게 (클릭 판정에서는 빠짐)
     // 화면 기준 굵기(약 1.5 px)의 윤곽선 — 1 px 선보다 건물 모서리가 또렷하다
     const eg = new THREE.EdgesGeometry(merged, 30);
@@ -404,12 +405,15 @@ export class BuildingLayer {
     return tmp.setHSL(0.07 + r * 0.06, 0.12 + r * 0.14, 0.80 + r * 0.1);
   }
 
+  get usageOn() { return !!this._usageOn; }
+  set usageOn(v) { this._usageOn = !!v; if (this.uniforms?.uUsage) this.uniforms.uUsage.value = v ? 1 : 0; }
+
   colorOf(b) {
     if (this.selected.has(b.i)) return SELECT;
     const p = this.paint.get(b.i);
     // 그늘·톤 매핑에 눌려 진해지지 않도록 흰색 쪽으로 조금 올려 파스텔 느낌을 지킨다
     if (p) return tmp.set(paintColor(p)).lerp(WHITE, 0.18);
-    if (this.usageOn && this.usageEnabled.has(b.usage)) return tmp.set(USAGE_BY_ID[b.usage].color).lerp(WHITE, 0.25);
+    if (this.usageOn && this.usageEnabled.has(b.usage)) return tmp.set(USAGE_BY_ID[b.usage].color); // 밝은 파스텔 그대로(셰이더가 제 색으로 살짝 밝힌다)
     return this.baseColor(b);
   }
 

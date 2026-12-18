@@ -156,9 +156,9 @@
   <!-- ───────── 가운데: 3D 화면 ───────── -->
   <main id="viewport">
     <div id="overlay"></div>
-    <div id="nv2d" hidden><div id="nv2d-map"></div>
+    <div id="nv2d" hidden><div id="nv2d-map"></div><div id="g2d-map" hidden></div>
       <div id="nv2d-bar" class="float-card">
-        <b>🗺 네이버 지도</b>
+        <label class="row" title="2D 지도 고르기"><b>🗺</b> <select id="map2d-prov"><option value="google">구글 지도</option><option value="naver">네이버 지도</option></select></label>
         <label class="check small" title="거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 거리뷰를 엽니다"><input id="nv2d-street" type="checkbox" /> 거리뷰 길</label>
         <button id="nv2d-full" type="button" title="지도를 전체화면으로 크게 보기">⛶ 전체화면</button>
         <button id="nv2d-3d" type="button" title="지금 보는 곳을 가운데로 3D 지도를 다시 만듭니다">🏙 여기를 3D로</button>

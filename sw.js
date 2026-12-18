@@ -1,5 +1,5 @@
 // 앱 껍데기만 저장해 두는 서비스 워커. 지도·데이터 요청은 늘 네트워크로 간다.
-const CACHE = 'map3d-shell-v8';
+const CACHE = 'map3d-shell-v10';
 const SHELL = ['./', './index.html', './css/style.css', './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/geo.js', './js/terrain.js', './js/ground.js', './js/vector.js', './js/categories.js', './js/data.js',
   './js/sun.js', './js/assets.js', './js/types.js', './js/chat.js', './js/overlay.js', './js/pois.js', './js/route.js',

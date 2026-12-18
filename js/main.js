@@ -1253,31 +1253,56 @@ function landStreetView() {
 }
 $('fh-sv').addEventListener('click', landStreetView);
 
-// ───────────────────────── 2D: 네이버 지도 ─────────────────────────
-// 건물 표시를 '2D'로 하면 가운데 화면을 네이버 지도(JS v3)로 덮는다. 키가 없거나 못 불러오면 예전 지도책(납작한 윤곽)으로.
+// ───────────────────────── 2D 지도: 구글 지도 · 네이버 지도 ─────────────────────────
+// 건물 표시를 '2D'로 하면 가운데 화면을 실제 지도로 덮는다. 구글 키(GOOGLE_MAPS_KEY)가 있으면 구글 지도가 기본이고,
+// 위쪽 막대에서 네이버 지도로 바꿀 수 있다. 둘 다 없거나 못 불러오면 예전 지도책(납작한 윤곽)으로.
 let nvMap = null, nvStreet = null, nvRect = null, nvForce = false;
+let gMap = null, gRect = null, gCov = null, gMy = null, gLoad = null, gFailed = false;
+let cur2d = null; // 지금 보이는 2D 지도: 'google' | 'naver'
+const PROV_PREF = 'rea3d.map2d';
 function naver2dOk() { return !nvFailed && !!(statusCache.naverPano && statusCache.naverClientId); }
+function google2dOk() { return !gFailed && !!statusCache.googleMapsKey; }
+function map2dOk() { return google2dOk() || naver2dOk(); }
+/** 쓸 2D 지도: 고른 것이 되면 그것, 아니면 되는 것 (구글 먼저) */
+function prov2d() {
+  const want = localStorage.getItem(PROV_PREF);
+  if (want === 'naver' && naver2dOk()) return 'naver';
+  if (want === 'google' && google2dOk()) return 'google';
+  return google2dOk() ? 'google' : naver2dOk() ? 'naver' : null;
+}
 function flat2d() { return state.bmode === '2d' && !nvActive; }
 function nvZoom() {
   const w = Math.max(320, $('viewport').clientWidth || 800);
   return THREE.MathUtils.clamp(Math.floor(Math.log2(156543.03 * Math.cos(THREE.MathUtils.degToRad(state.lat)) * w / (state.size * 1.15))), 6, 19);
 }
-function nvBounds(N) {
+function regionSWNE() {
   const sw = frame.toLonLat(-frame.half, frame.half), ne = frame.toLonLat(frame.half, -frame.half);
-  return new N.LatLngBounds(new N.LatLng(sw.lat, sw.lon), new N.LatLng(ne.lat, ne.lon));
+  return { south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon };
+}
+function nvBounds(N) {
+  const b = regionSWNE();
+  return new N.LatLngBounds(new N.LatLng(b.south, b.west), new N.LatLng(b.north, b.east));
 }
 function nvFit() {
-  const el = $('nv2d'); // 네이버가 지도 칸에 px 크기를 박아 두므로 바깥 칸 크기로 잰다
-  if (nvMap && nvActive) nvMap.setSize(new window.naver.maps.Size(el.clientWidth, el.clientHeight));
+  const el = $('nv2d'); // 네이버가 지도 칸에 px 크기를 박아 두므로 바깥 칸 크기로 잰다 (구글은 스스로 맞춘다)
+  if (nvMap && nvActive && cur2d === 'naver') nvMap.setSize(new window.naver.maps.Size(el.clientWidth, el.clientHeight));
+}
+/** 지금 2D 지도의 가운데 {lat, lon} */
+function map2dCenter() {
+  // 구글은 키가 거부되면 getCenter()가 비어 있다 → 없으면 null
+  const c = cur2d === 'google' ? gMap?.getCenter?.() : cur2d === 'naver' ? nvMap?.getCenter?.() : null;
+  return c && Number.isFinite(c.lat?.()) ? { lat: c.lat(), lon: c.lng() } : null;
 }
 /** 3D 구역에 맞춰 가운데·확대 수준·구역 테두리를 맞춘다 */
 function nvSync(center) {
-  if (!nvMap || !frame) return;
-  const N = window.naver.maps, c = center || { lat: state.lat, lon: state.lon };
-  nvFit();
-  nvMap.setCenter(new N.LatLng(c.lat, c.lon));
-  nvMap.setZoom(nvZoom());
-  nvRect.setBounds(nvBounds(N));
+  if (!frame) return;
+  const c = center || { lat: state.lat, lon: state.lon };
+  if (cur2d === 'google' && gMap) {
+    gMap.setCenter({ lat: c.lat, lng: c.lon }); gMap.setZoom(nvZoom()); gRect.setBounds(regionSWNE());
+  } else if (cur2d === 'naver' && nvMap) {
+    const N = window.naver.maps;
+    nvFit(); nvMap.setCenter(new N.LatLng(c.lat, c.lon)); nvMap.setZoom(nvZoom()); nvRect.setBounds(nvBounds(N));
+  }
 }
 async function showNaver2D(on, quiet) {
   nvActive = on;
@@ -1285,31 +1310,61 @@ async function showNaver2D(on, quiet) {
   $('nv2d').hidden = !on;
   if (!on) {
     // 2D에서 지도를 구역 밖으로 옮겼으면(또는 [여기를 3D로]) 그곳을 가운데로 3D를 다시 만든다
-    if (nvMap && frame) {
-      const c = nvMap.getCenter(), p = frame.toLocal(c.lng(), c.lat());
-      if (nvForce || Math.hypot(p.x, p.z) > frame.half * 0.7) { state.lat = c.lat(); state.lon = c.lng(); state.placeName = ''; generate(); }
+    const c = map2dCenter();
+    if (c && frame) {
+      const p = frame.toLocal(c.lon, c.lat);
+      if (nvForce || Math.hypot(p.x, p.z) > frame.half * 0.7) { state.lat = c.lat; state.lon = c.lon; state.placeName = ''; generate(); }
     }
     nvForce = false;
+    if (cur2d === 'google') gMap?.getStreetView().setVisible(false);
     return;
   }
   if (state.view2d) setView2D(false, true);
   closeLoc(); closePoi();
-  try {
-    await loadNaver(statusCache.naverClientId);
-  } catch (e) {
-    nvFailed = true; nvActive = false;
+  const t3 = controls.target;
+  const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
+  await open2d(c, quiet);
+}
+/** 고른 2D 지도를 띄운다. 실패하면 다른 지도로, 그것도 안 되면 지도책으로 */
+async function open2d(c, quiet) {
+  const prov = prov2d();
+  if (!prov) {
+    nvActive = false; cur2d = null;
     document.body.classList.remove('nv2d'); $('nv2d').hidden = true;
-    setStatus(`${e.message} — 2D 지도책 모양으로 보여 드려요.`);
     state.bmode = '3d'; setBuildingMode('2d', true);
     return;
   }
-  if (!nvActive) return; // 불러오는 사이 3D로 돌아갔음
+  cur2d = prov;
+  $('nv2d-map').hidden = prov !== 'naver';
+  $('g2d-map').hidden = prov !== 'google';
+  syncProvUi();
+  try {
+    if (prov === 'google') await initGoogle2d(c); else await initNaver2d(c);
+  } catch (e) {
+    if (prov === 'google') gFailed = true; else nvFailed = true;
+    setStatus(`${e.message} — 다른 지도로 보여 드려요.`);
+    if (nvActive) return open2d(c, true);
+    return;
+  }
+  if (!quiet && nvActive) setStatus(`2D ${prov === 'google' ? '구글' : '네이버'} 지도로 보여요. 빨간 선은 3D 구역입니다.`);
+}
+function syncProvUi() {
+  const sel = $('map2d-prov');
+  sel.querySelector('[value="google"]').disabled = !google2dOk();
+  sel.querySelector('[value="naver"]').disabled = !naver2dOk();
+  sel.value = cur2d || prov2d() || 'naver';
+  $('nv2d-street').closest('label').title = cur2d === 'google'
+    ? '거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 구글 거리뷰를 엽니다'
+    : '거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 거리뷰를 엽니다';
+}
+
+async function initNaver2d(c) {
+  await loadNaver(statusCache.naverClientId);
+  if (!nvActive || cur2d !== 'naver') return; // 불러오는 사이 바뀜
   const N = window.naver.maps;
-  const t3 = controls.target;
-  const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
   if (!nvMap) {
-    const el = $('nv2d-map');
-    nvMap = new N.Map(el, {
+    const el = $('nv2d');
+    nvMap = new N.Map($('nv2d-map'), {
       center: new N.LatLng(c.lat, c.lon), zoom: nvZoom(), size: new N.Size(el.clientWidth, el.clientHeight),
       mapTypeControl: true, mapTypeControlOptions: { style: N.MapTypeControlStyle.BUTTON, position: N.Position.TOP_RIGHT },
       zoomControl: true, zoomControlOptions: { position: N.Position.LEFT_CENTER },
@@ -1326,13 +1381,74 @@ async function showNaver2D(on, quiet) {
     addEventListener('resize', nvFit);
     placeMyOnNaver(true);
   } else nvSync(c);
-  if (!quiet) setStatus('2D 네이버 지도로 보여요. 빨간 점선은 3D 구역입니다.');
 }
+
+/** 구글 지도 JS API (키는 서버 /api/status가 넘겨준다. 리퍼러 제한으로 지킨다) */
+function loadGoogle(key) {
+  gLoad ??= new Promise((res, rej) => {
+    window.__map3dGoogleReady = res;
+    // 키가 거부되면(리퍼러·결제·API 미사용) 구글이 이 함수를 부른다
+    window.gm_authFailure = () => {
+      gFailed = true;
+      setStatus('구글 지도 키가 거부됐어요 (리퍼러 제한·결제 계정·Maps JavaScript API 사용 설정을 확인해 주세요). 네이버 지도로 바꿀게요.');
+      if (nvActive && cur2d === 'google') {
+        const t3 = controls.target;
+        const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
+        open2d(c, true);
+      } else syncProvUi();
+    };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&language=${getLang() === 'ko' ? 'ko' : getLang()}&region=KR&loading=async&callback=__map3dGoogleReady`;
+    s.async = true;
+    s.onerror = () => { gLoad = null; rej(new Error('구글 지도 스크립트를 불러오지 못했습니다')); };
+    document.head.append(s);
+  });
+  return gLoad;
+}
+async function initGoogle2d(c) {
+  await loadGoogle(statusCache.googleMapsKey);
+  const g = window.google.maps;
+  const [{ Map: GMap, Rectangle }, { StreetViewCoverageLayer }] = await Promise.all([g.importLibrary('maps'), g.importLibrary('streetView')]);
+  if (!nvActive || cur2d !== 'google') return;
+  if (!gMap) {
+    gMap = new GMap($('g2d-map'), {
+      center: { lat: c.lat, lng: c.lon }, zoom: nvZoom(),
+      mapTypeControl: true, mapTypeControlOptions: { position: g.ControlPosition.TOP_RIGHT, style: g.MapTypeControlStyle.HORIZONTAL_BAR },
+      streetViewControl: true, streetViewControlOptions: { position: g.ControlPosition.RIGHT_BOTTOM },
+      zoomControl: true, zoomControlOptions: { position: g.ControlPosition.LEFT_CENTER },
+      fullscreenControl: false, scaleControl: true, gestureHandling: 'greedy',
+    });
+    gRect = new Rectangle({ map: gMap, bounds: regionSWNE(), strokeColor: '#e5383b', strokeWeight: 2, strokeOpacity: 0.85, fillOpacity: 0, clickable: false });
+    gCov = new StreetViewCoverageLayer();
+    if ($('nv2d-street').checked) gCov.setMap(gMap);
+    gMap.addListener('click', (e) => {
+      if (!e.latLng) return;
+      // 거리뷰 버튼으로 고르는 중이면 앱의 거리뷰 창(네이버), [거리뷰 길]을 켰으면 구글 거리뷰를 지도 안에서
+      if (svPick) { openStreetView(e.latLng.lat(), e.latLng.lng(), undefined, true); return; }
+      if (!$('nv2d-street').checked) return;
+      const pano = gMap.getStreetView();
+      pano.setPosition(e.latLng);
+      pano.setPov({ heading: 0, pitch: 0 });
+      pano.setVisible(true);
+    });
+    placeMyOnNaver(true);
+  } else nvSync(c);
+}
+
+$('map2d-prov').addEventListener('change', (e) => {
+  localStorage.setItem(PROV_PREF, e.target.value);
+  e.target.blur();
+  if (!nvActive) return;
+  const c = map2dCenter() || { lat: state.lat, lon: state.lon };
+  if (cur2d === 'google') gMap?.getStreetView().setVisible(false);
+  open2d(c).then(() => nvSync(c));
+});
 $('nv2d-street').addEventListener('change', (e) => {
   nvStreet?.setMap(e.target.checked ? nvMap : null);
+  gCov?.setMap(e.target.checked ? gMap : null);
   if (e.target.checked) setStatus('파란 선이 거리뷰를 볼 수 있는 길이에요. 선 위를 누르면 거리뷰가 열려요.');
 });
-$('nv2d-3d').addEventListener('click', () => { if (!nvMap) return; nvForce = true; setBuildingMode('3d'); });
+$('nv2d-3d').addEventListener('click', () => { if (!map2dCenter()) return; nvForce = true; setBuildingMode('3d'); });
 $('nv2d-full').addEventListener('click', (e) => { toggleFullscreen(viewport); e.currentTarget.blur(); });
 
 // ───────────────────────── 지점 카드 ─────────────────────────
@@ -1727,6 +1843,23 @@ function placeMyMarker() {
   placeMyOnNaver();
   locKey = '';
 }
+/** 구글 2D 지도에도 내 위치: 파란 점 + 정확도 원 + 방향 화살표 */
+function placeMyOnGoogle() {
+  if (!gMap || myLoc.lat == null) return;
+  const g = window.google.maps, ll = { lat: myLoc.lat, lng: myLoc.lon };
+  const first = !gMy;
+  gMy ??= {
+    acc: new g.Circle({ map: gMap, fillColor: '#2B7BD6', fillOpacity: 0.14, strokeColor: '#2B7BD6', strokeOpacity: 0.45, strokeWeight: 1, clickable: false }),
+    dot: new g.Marker({ map: gMap, clickable: false, zIndex: 999, title: '내 위치' }),
+  };
+  gMy.acc.setCenter(ll);
+  gMy.acc.setRadius(THREE.MathUtils.clamp(myLoc.acc || 20, 5, 2000));
+  gMy.dot.setPosition(ll);
+  gMy.dot.setIcon(myLoc.heading != null
+    ? { path: g.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, rotation: myLoc.heading, fillColor: '#2B7BD6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
+    : { path: g.SymbolPath.CIRCLE, scale: 7, fillColor: '#2B7BD6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 });
+  if (nvActive && cur2d === 'google' && myLoc.on && $('near-follow').checked && (first || !gMap.getBounds()?.contains(ll))) gMap.panTo(ll);
+}
 // ── 내 위치를 네이버 지도(2D 지도 · 위치 지도)에도: 파란 점 + 정확도 원 + 바라보는 방향 ──
 const myNv = new Map(); // 네이버 지도 → { dot, acc }
 let myNvLast = 0, myNvTimer = 0;
@@ -1735,11 +1868,13 @@ function myNvHtml(h) {
   return `<div style="width:44px;height:44px"><svg viewBox="-22 -22 44 44" width="44" height="44">${cone}<circle r="7.5" fill="#2B7BD6" stroke="#fff" stroke-width="3"/></svg></div>`;
 }
 function placeMyOnNaver(now) {
-  if (!window.naver?.maps || myLoc.lat == null) return;
+  if (myLoc.lat == null) return;
   // 방향 센서는 초당 수십 번 오므로 0.15초에 한 번만 다시 그린다
   const t = performance.now();
   if (!now && t - myNvLast < 150) { clearTimeout(myNvTimer); myNvTimer = setTimeout(() => placeMyOnNaver(true), 160); return; }
   myNvLast = t;
+  placeMyOnGoogle();
+  if (!window.naver?.maps) return;
   const N = window.naver.maps, ll = new N.LatLng(myLoc.lat, myLoc.lon);
   for (const m of [nvMap, locMap]) {
     if (!m) continue;
@@ -1757,7 +1892,7 @@ function placeMyOnNaver(now) {
     o.dot.setPosition(ll);
     o.dot.setIcon({ content: myNvHtml(myLoc.heading), anchor: new N.Point(22, 22) });
     // 2D 지도: 위치 추적 중(따라가기)이면 내 위치가 화면 밖으로 나갈 때 따라간다
-    if (m === nvMap && nvActive && myLoc.on && $('near-follow').checked && (first || !m.getBounds().hasLatLng(ll))) m.panTo(ll);
+    if (m === nvMap && nvActive && cur2d === 'naver' && myLoc.on && $('near-follow').checked && (first || !m.getBounds().hasLatLng(ll))) m.panTo(ll);
   }
 }
 function tickMyMarker() {
@@ -2060,7 +2195,7 @@ function setBuildingMode(mode, quiet) {
   state.bmode = mode;
   state.buildings = mode !== 'off';
   $('bmode').value = mode;
-  if (mode === '2d' && naver2dOk()) {
+  if (mode === '2d' && map2dOk()) {
     // 네이버 2D 지도가 가운데 화면을 덮는다. 아래 3D는 그대로 둔다(3D로 돌아오면 바로 보이게)
     if (!wasNv) showNaver2D(true, quiet);
     if (blayer?.mesh) blayer.mesh.visible = true;
@@ -2311,7 +2446,8 @@ $('cheer-send').addEventListener('click', async () => {
 function afterStatus() {
   initLocator();
   // 주소의 b=2d로 열었으면 네이버 2D 지도로 (먼저 납작하게 만든 건물은 3D로 다시)
-  if (state.bmode === '2d' && naver2dOk() && !nvActive) { showNaver2D(true, true); if (blayer) { buildBuildings(); refreshPaintUI(); } }
+  syncProvUi();
+  if (state.bmode === '2d' && map2dOk() && !nvActive) { showNaver2D(true, true); if (blayer) { buildBuildings(); refreshPaintUI(); } }
   $('map-source').querySelector('[value="vworld"]').disabled = !statusCache.vworldTiles;
   $('map-source').querySelector('[value="naver"]').disabled = !statusCache.naverMap;
   const rows = [
@@ -2324,6 +2460,7 @@ function afterStatus() {
     ['버스', statusCache.bus ? '서울 버스정보 (실시간 도착)' : 'OpenStreetMap 정류장·노선 (키: 서울 버스)'],
     ['지하철', statusCache.subwayLive ? 'OpenStreetMap 역·노선 + 서울 실시간 지하철' : 'OpenStreetMap 역·노선 (키: 서울 실시간 지하철)'],
     ['길찾기', statusCache.naverRoute ? '네이버 (자동차) · OSRM (도보)' : 'OSRM (OpenStreetMap)'],
+    ['2D 지도', statusCache.googleMap ? '구글 지도 (네이버 지도로 바꿀 수 있음)' : statusCache.naverPano ? '네이버 지도 (키: 구글 지도)' : '지도책 모양 (키: 구글·네이버)'],
     ['거리 사진', statusCache.naverPano ? '네이버 파노라마' : '외부 지도 링크'],
     ['서버', statusCache.feedback ? '연결됨 (의견·방문자)' : '없음 — node server.mjs 로 열어 주세요'],
   ];
@@ -2578,7 +2715,7 @@ async function execute(actions) {
         case 'buildings': {
           const mode = a.text === '2d' || a.text === '3d' ? a.text : onOff(val) ? (state.bmode === 'off' ? '3d' : state.bmode) : 'off';
           setBuildingMode(mode);
-          out.push(mode === 'off' ? '건물을 숨겼어요.' : mode === '2d' ? (nvActive ? '네이버 2D 지도로 보여요.' : '건물을 2D 지도책 모양으로 바꿨어요.') : '건물을 3D 입체로 보여요.');
+          out.push(mode === 'off' ? '건물을 숨겼어요.' : mode === '2d' ? (nvActive ? `2D ${cur2d === 'naver' ? '네이버' : '구글'} 지도로 보여요.` : '건물을 2D 지도책 모양으로 바꿨어요.') : '건물을 3D 입체로 보여요.');
           break;
         }
         case 'shadows': state.shadows = onOff(val); $('shadows').checked = state.shadows; updateSun(); out.push(`그림자를 ${state.shadows ? '켰어요' : '껐어요'}.`); break;

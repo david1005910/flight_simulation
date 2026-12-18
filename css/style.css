@@ -277,7 +277,9 @@ body.right-closed #sv-panel.big { right: 0; }
 #fh-land kbd { background: #fff3; border-radius: 4px; padding: 0 5px; margin-left: 4px; font: inherit; }
 /* 2D: 네이버 지도 */
 #nv2d { position: absolute; inset: 0; z-index: 14; background: #e9e9e9; }
-#nv2d-map { position: absolute; inset: 0; }
+#nv2d-map, #g2d-map { position: absolute; inset: 0; }
+#nv2d-map[hidden], #g2d-map[hidden] { display: none; }
+#nv2d-bar label.row { margin: 0; gap: 6px; align-items: center; }
 #nv2d-bar { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); white-space: nowrap; display: flex; gap: 10px; align-items: center; padding: 6px 10px; z-index: 5; }
 #nv2d-bar .check { margin: 0; }
 body.nv2d #hud, body.nv2d #map-buttons > #compass, body.nv2d #map-buttons > #view-toggle, body.nv2d #map-buttons > #fit-width { display: none; }
