@@ -156,10 +156,23 @@
   <!-- ───────── 가운데: 3D 화면 ───────── -->
   <main id="viewport">
     <div id="overlay"></div>
+    <div id="nv2d" hidden><div id="nv2d-map"></div>
+      <div id="nv2d-bar" class="float-card">
+        <b>🗺 네이버 지도</b>
+        <label class="check small" title="거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 거리뷰를 엽니다"><input id="nv2d-street" type="checkbox" /> 거리뷰 길</label>
+        <button id="nv2d-full" type="button" title="지도를 전체화면으로 크게 보기">⛶ 전체화면</button>
+        <button id="nv2d-3d" type="button" title="지금 보는 곳을 가운데로 3D 지도를 다시 만듭니다">🏙 여기를 3D로</button>
+      </div>
+    </div>
     <div id="busy" hidden><i></i><span></span></div>
     <div id="hud" class="hud" data-i18n="target.hint"></div>
 
     <div id="map-buttons">
+      <div id="locator" title="지금 보고 있는 곳과 방향 · 누르면 3D 화면을 그곳으로 옮겨요">
+        <div id="locator-map"></div><canvas id="locator-cv" width="360" height="360"></canvas>
+        <button id="locator-toggle" type="button" class="icon" title="위치 지도 접기/펴기">−</button>
+        <button id="locator-full" type="button" class="icon" title="위치 지도를 전체화면으로 크게 보기">⤢</button>
+      </div>
       <button id="compass" type="button" title="나침반 — 누르면 북쪽을 위로" aria-label="나침반: 누르면 북쪽을 위로">
         <svg viewBox="-50 -50 100 100" aria-hidden="true"><g id="compass-dial">
           <circle r="46" class="cp-ring"/>
@@ -199,12 +212,13 @@
         <input id="fh-target-range" type="range" min="80" max="250" step="5" value="150" aria-label="목표 속도" />
         <label class="check small" id="fh-hold-row"><input id="fh-hold" type="checkbox" /> 속도 유지 (T)</label>
       </div>
+      <div id="fh-land" hidden><button id="fh-sv" type="button">🚶 이 자리 거리뷰 보기 <kbd>V</kbd></button></div>
       <div id="fh-warn" hidden></div>
       <div id="fh-msg" hidden></div>
       <div id="fh-help">
         <b>경비행기</b> W/S 추력 · −/+ 목표 속도 · T 속도 유지 · ↑↓ 기수(↓=올리기, I로 반대) · ←→ 좌우 기울이기(선회) · A/D 방향타 · B 지상 브레이크<br>
         <b>드론</b> W/S 앞뒤 · −/+ 속도 · A/D 옆 · ←→ 회전 · ↑/Space 상승 · ↓ 하강 · Shift 빠르게<br>
-        C 카메라 · R 다시 시작 · P 일시정지 · H 도움말 숨기기 · <b>Esc 끝내기</b>
+        C 카메라 · R 다시 시작 · P 일시정지 · H 도움말 숨기기 · V 착륙한 자리 거리뷰 · <b>Esc 끝내기</b>
       </div>
     </div>
 
@@ -225,9 +239,10 @@
         <label class="check small" title="거리뷰에서 걸어가면 3D 지도도 따라 움직입니다"><input id="sv-follow" type="checkbox" checked /> 3D 따라가기</label>
         <button id="sv-eye" type="button" title="3D 지도를 같은 자리·같은 방향의 사람 눈높이로">👁 눈높이 3D</button>
         <button id="sv-size" type="button" class="icon" title="크게/작게">⤢</button>
+        <button id="sv-full" type="button" class="icon" title="전체화면으로 보기 (F)">⛶</button>
         <button id="sv-close" type="button" class="icon" title="닫기">✕</button>
       </header>
-      <div id="sv-pano"></div>
+      <div id="sv-view"><div id="sv-pano"></div><div id="sv-mini-box" title="누르면 그 자리 거리뷰로 옮겨요"><div id="sv-mini"></div></div><button id="sv-mini-toggle" type="button" class="icon" title="작은 지도 숨기기/보이기">🗺</button></div>
       <div id="sv-msg" class="muted small" hidden></div>
       <div class="links small"><span class="muted">지도를 누르면 그 자리로 옮겨요 ·</span> <span id="sv-links"></span></div>
     </section>

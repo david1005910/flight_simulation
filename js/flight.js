@@ -168,6 +168,7 @@ export class Flight {
     this.sink = 0;
     this.vel.set(0, 0, 0);
     this.onGround = false;
+    this.setLanded(false);
     this.camPos = null;
     this.msg('');
   }
@@ -200,6 +201,15 @@ export class Flight {
     else if (k === 'Equal' || k === 'NumpadAdd') this.setTarget(this.targetKmh + 10, true);
     else if (k === 'Minus' || k === 'NumpadSubtract') this.setTarget(this.targetKmh - 10, true);
     else if (k === 'KeyT' && this.kind === 'plane') this.setHold(!this.hold);
+    else if (k === 'KeyV' && this.landed) this.onStreetView?.();
+  }
+  /** 멈춰 선 채 땅·옥상에 내려앉았는지. 바뀔 때만 onLand(landed, pos, pan°)를 부른다 */
+  setLanded(on) {
+    if (this.landed === on) return;
+    this.landed = on;
+    const f = FWD.clone().applyQuaternion(this.q);
+    const pan = (THREE.MathUtils.radToDeg(Math.atan2(f.x, -f.z)) + 360) % 360; // 북쪽 0°, 시계 방향
+    this.onLand?.(on, this.pos.clone(), pan);
   }
   get speedRange() { return this.kind === 'plane' ? [80, 250] : [10, 120]; }
   get targetKmh() { return this.target?.[this.kind] ?? 0; }
@@ -236,7 +246,8 @@ export class Flight {
       const n = Math.ceil(dt / 0.01);
       for (let i = 0; i < n; i++) (this.kind === 'plane' ? this.stepPlane : this.stepDrone).call(this, dt / n);
       this.checkEdge();
-    }
+      this.setLanded(this.onGround && this.speed < (this.kind === 'plane' ? 2 : 0.8));
+    } else if (this.crashed) this.setLanded(false);
     this.model.position.copy(this.pos);
     this.model.quaternion.copy(this.q);
     this.updateCamera(dt);
@@ -317,6 +328,11 @@ export class Flight {
       if (this.pos.y > top - 3) this.pos.y = top + this.model.userData.gear;
       else { this.pos.addScaledVector(this.vel, -dt * 1.5); this.vel.multiplyScalar(-0.3); this.msg('건물에 부딪혔어요', 1.2); }
     }
+    // 땅이나 옥상에 내려앉았는지 (착륙하면 그 자리 거리뷰를 볼 수 있다)
+    const roof = top != null ? top + this.model.userData.gear : -Infinity;
+    const wasGround = this.onGround;
+    this.onGround = this.pos.y <= Math.max(gy, roof) + 0.05;
+    if (this.onGround && !wasGround) this.msg('착륙했습니다 🚁 (V 거리뷰 · ↑ 이륙)', 2.5);
   }
 
   collide(f, u) {
@@ -330,7 +346,7 @@ export class Flight {
       const roll = Math.abs(Math.asin(THREE.MathUtils.clamp(RIGHT.clone().applyQuaternion(this.q).y, -1, 1)));
       if (!this.onGround && (vs < -5.5 || roll > 0.35 || f.y < -0.25 || this.speed > 55)) return this.crash(vs < -5.5 ? '너무 빠르게 내려앉아 추락했습니다' : '기체가 기운 채 땅에 닿아 추락했습니다');
       if (this.onGround && this.speed > 8 && Math.abs(gy - (this._lastGy ?? gy)) > 1.5) return this.crash('지면에 걸려 넘어졌습니다');
-      if (!this.onGround) this.msg(this.speed < 30 ? '착륙했습니다 ✈ (W 가속 · ↓ 이륙)' : '땅에 닿았습니다', 2.5);
+      if (!this.onGround) this.msg(this.speed < 30 ? '착륙했습니다 ✈ (멈추면 V 거리뷰 · W 가속 · ↓ 이륙)' : '땅에 닿았습니다', 2.5);
       this.onGround = true;
       this.pos.y = floor;
       this.sink = 0;
