@@ -179,28 +179,25 @@ function disposeTree(o) {
   });
 }
 
-function buildGroundMesh() {
-  if (groundMesh) { groundMesh.removeFromParent(); groundMesh.geometry.dispose(); }
-  world.getObjectByName('base')?.removeFromParent();
-  const seg = Math.min(360, Math.max(128, Math.round(frame.size / 3)));
-  const geo = new THREE.PlaneGeometry(frame.size, frame.size, seg, seg);
+/** 지면 메시 + 둘레 흙벽을 만든다(화면에는 붙이지 않음). 미리 만들기(다음 구역)에도 쓴다 */
+function makeGround(fr, hAt, material) {
+  const seg = Math.min(360, Math.max(128, Math.round(fr.size / 3)));
+  const geo = new THREE.PlaneGeometry(fr.size, fr.size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   let minY = Infinity;
-  for (let i = 0; i < p.count; i++) { const y = heightAt(p.getX(i), p.getZ(i)); p.setY(i, y); minY = Math.min(minY, y); }
+  for (let i = 0; i < p.count; i++) { const y = hAt(p.getX(i), p.getZ(i)); p.setY(i, y); minY = Math.min(minY, y); }
   geo.computeVertexNormals();
-  const material = groundMesh?.material ?? new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.32 });
-  groundMesh = new THREE.Mesh(geo, material);
-  groundMesh.name = 'ground';
-  groundMesh.receiveShadow = true;
-  world.add(groundMesh);
+  const mesh = new THREE.Mesh(geo, material ?? new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.32 }));
+  mesh.name = 'ground';
+  mesh.receiveShadow = true;
   minY -= 12;
   const base = new THREE.Group(); base.name = 'base';
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   const soil = new THREE.Color('#9b8467'), rock = new THREE.Color('#5d5750');
-  const h = frame.half;
+  const h = fr.half;
   for (const [dx, dz, ry] of [[0, h, 0], [0, -h, Math.PI], [h, 0, Math.PI / 2], [-h, 0, -Math.PI / 2]]) {
-    const g = new THREE.PlaneGeometry(frame.size, 1, 64, 1);
+    const g = new THREE.PlaneGeometry(fr.size, 1, 64, 1);
     const q = g.attributes.position;
     const wall = new THREE.Mesh(g, wallMat);
     wall.position.set(dx, 0, dz); wall.rotation.y = ry; wall.updateMatrixWorld();
@@ -208,18 +205,28 @@ function buildGroundMesh() {
     for (let i = 0; i < q.count; i++) {
       const v = new THREE.Vector3(q.getX(i), 0, 0).applyMatrix4(wall.matrixWorld);
       const top = q.getY(i) > 0;
-      q.setY(i, top ? heightAt(v.x, v.z) : minY);
+      q.setY(i, top ? hAt(v.x, v.z) : minY);
       (top ? soil : rock).toArray(cols, i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     g.computeVertexNormals();
     base.add(wall);
   }
-  world.add(base);
+  return { mesh, base };
+}
+/** 지금 구역의 지면을 (지형 과장 등이 바뀌어) 다시 만든다 — 재질(지면 그림)은 그대로 */
+function buildGroundMesh() {
+  const mat = groundMesh?.material;
+  if (groundMesh) { groundMesh.removeFromParent(); groundMesh.geometry.dispose(); }
+  const oldBase = world.getObjectByName('base');
+  if (oldBase) { oldBase.removeFromParent(); disposeTree(oldBase); }
+  const g = makeGround(frame, heightAt, mat);
+  groundMesh = g.mesh;
+  world.add(groundMesh, g.base);
 }
 
 /** 위성사진의 짙은 건물 그림자(거의 검정)를 들어 올린다 — 눈높이에서 땅이 검은 구멍처럼 보이지 않게 */
-function liftShadows(cv) {
+async function liftShadows(cv) {
   const g = cv.getContext('2d', { willReadFrequently: true });
   if (!g || !cv.width) return;
   const lut = new Uint8ClampedArray(256);
@@ -231,11 +238,13 @@ function liftShadows(cv) {
     const p = d.data;
     for (let i = 0; i < p.length; i += 4) { p[i] = lut[p[i]]; p[i + 1] = lut[p[i + 1]]; p[i + 2] = lut[p[i + 2]]; }
     g.putImageData(d, 0, y);
+    await nextFrame(); // 띠마다 화면 그리기에 틈을 준다
   }
 }
-async function applyGround(signal) {
+/** 지면 그림을 받아 텍스처로 만든다(화면에는 붙이지 않음) */
+async function loadGroundTex(fr, signal) {
   const st = await serverStatus();
-  const { canvas, credit, note } = await loadGround(frame, {
+  const { canvas, credit, note } = await loadGround(fr, {
     ground: state.ground, labels: state.labels, lang: state.labelLang,
     vworld: state.mapSource === 'vworld' && st.vworldTiles, naver: state.mapSource === 'naver' && st.naverMap, maxTex: renderer.capabilities.maxTextureSize,
   }, signal);
@@ -249,11 +258,15 @@ async function applyGround(signal) {
     g2.drawImage(canvas, 0, 0, MAXG, MAXG);
     canvas.width = canvas.height = 0; // 큰 캔버스 메모리 바로 돌려주기
   }
-  if (state.ground === 'photo') liftShadows(img);
+  if (state.ground === 'photo') await liftShadows(img);
   const tex = new THREE.CanvasTexture(img);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  groundTex?.dispose();
+  return { tex, credit, note };
+}
+async function applyGround(signal) { setGroundTex(await loadGroundTex(frame, signal)); }
+function setGroundTex({ tex, credit, note }) {
+  if (groundTex !== tex) groundTex?.dispose();
   groundTex = tex;
   groundMesh.material.map = tex;
   groundMesh.material.emissiveMap = tex;
@@ -277,8 +290,12 @@ let bLabels = null;
 function buildBuildings() {
   const old = blayer;
   blayer?.dispose();
+  adoptBuildings(vec ? new BuildingLayer(vec.buildings, heightAt, { flat: flat2d() }) : null, old);
+}
+/** 만들어 둔 건물 레이어를 화면에 붙이고 지금 설정(용도 색·칠한 색·태양)을 입힌다 */
+function adoptBuildings(nb, old = null) {
   bLabels?.dispose(); bLabels?.removeFromParent(); bLabels = null;
-  blayer = vec ? new BuildingLayer(vec.buildings, heightAt, { flat: flat2d() }) : null;
+  blayer = nb;
   if (blayer?.mesh) { blayer.mesh.visible = state.buildings; world.add(blayer.mesh); }
   if (blayer) updateSun();
   if (blayer) {
@@ -312,12 +329,131 @@ function syncHash() {
   history.replaceState(null, '', `#${parts.join('&')}`);
 }
 
-async function generate({ keepCamera = false } = {}) {
+// ───────────── 구역 미리 만들기(비행 중 다음 구역) ─────────────
+/** 다음 화면 그리기까지 기다린다(탭이 가려져 그리기가 멈춰도 50 ms 뒤에는 넘어간다) */
+const nextFrame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 50); });
+/**
+ * 구역 하나를 화면에 붙이지 않고 다 만든다: 지형·지면 그림·건물 자료 받기(동시에) → 지면·건물 메시 만들기.
+ * 비행 중에는 앞쪽 구역을 이것으로 미리 만들어 두고, 구역 끝에서 installRegion으로 한 번에 바꾼다.
+ */
+async function prepareRegion(lat, lon, size, signal, { flat = false, onStep = () => {} } = {}) {
+  const fr = new Frame(lat, lon, size);
+  onStep(t('st.terrain'));
+  const hp = loadHeights(fr, signal);
+  const vp = loadVector(fr, signal).catch((e) => { if (e.name === 'AbortError') throw e; console.warn(e); return null; });
+  const gp = loadGroundTex(fr, signal);
+  gp.catch(() => {}); // 아래에서 기다린다(먼저 실패해도 처리되지 않은 거부로 남지 않게)
+  const hts = await hp;
+  const exag = state.exag;
+  const hAt = (x, z) => (hts.raw(x, z) - hts.base) * exag;
+  const prep = { lat, lon, size, frame: fr, heights: hts, exag, flat, vec: null, ground: null, groundObj: null, blayer: null };
+  try {
+    prep.groundObj = makeGround(fr, hAt);
+    onStep(t('st.ground'));
+    prep.ground = await gp;
+    prep.groundObj.mesh.material.map = prep.groundObj.mesh.material.emissiveMap = prep.ground.tex;
+    onStep(t('st.buildings'));
+    prep.vec = await vp;
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    await nextFrame();
+    // 건물 수천 동: 한 번에 8 ms씩 나눠 만들어 화면(비행)이 멈추지 않게
+    prep.blayer = prep.vec ? await BuildingLayer.create(prep.vec.buildings, hAt, { flat }, { signal }) : null;
+  } catch (e) { disposePrep(prep); throw e; }
+  return prep;
+}
+function disposePrep(p) {
+  if (!p) return;
+  p.blayer?.dispose();
+  if (p.groundObj) { p.groundObj.mesh.geometry.dispose(); p.groundObj.mesh.material.dispose(); disposeTree(p.groundObj.base); }
+  p.ground?.tex.dispose();
+}
+/** 미리 만든 구역을 GPU(VRAM)에 올려 둔다: 1×1 화면에 한 번 그려 정점·텍스처를 보낸다 → 바꿀 때 끊김이 줄어든다 */
+let warmRT = null;
+async function gpuWarm(p) {
+  renderer.initTexture(p.ground.tex); // 지면 그림(2048 px)을 먼저 따로
+  await nextFrame();
+  warmUpload([p.groundObj.mesh, p.groundObj.base]);
+  await nextFrame();
+  if (p.blayer?.mesh) warmUpload([p.blayer.mesh]);
+}
+function warmUpload(objs) {
+  const sc = new THREE.Scene();
+  const culled = [];
+  for (const o of objs) { sc.add(o); o.traverse((c) => { culled.push([c, c.frustumCulled]); c.frustumCulled = false; }); }
+  warmRT ??= new THREE.WebGLRenderTarget(1, 1);
+  const prevTarget = renderer.getRenderTarget(), prevShadow = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  try { renderer.setRenderTarget(warmRT); renderer.render(sc, camera); }
+  finally { renderer.setRenderTarget(prevTarget); renderer.shadowMap.autoUpdate = prevShadow; }
+  for (const [c, f] of culled) c.frustumCulled = f;
+  for (const o of objs) o.removeFromParent();
+}
+/** 미리 만든 구역을 화면에 붙인다(옛 구역은 지운다). 받는 일이 없어 곧바로 끝난다 */
+function installRegion(prep, keepCamera) {
+  frame = prep.frame;
+  heights = prep.heights;
+  vec = prep.vec;
+  world.children.slice().forEach((c) => { c.removeFromParent(); disposeTree(c); });
+  blayer?.dispose(); blayer = null;
+  groundTex = null; // 옛 지면 그림은 위에서 재질과 함께 지웠다
+  groundMesh = prep.groundObj.mesh;
+  world.add(groundMesh, prep.groundObj.base);
+  setGroundTex(prep.ground);
+  selectAsset(null);
+  target = { x: 0, z: 0, alt: 0, set: false };
+  targetMarker.visible = false;
+  if (!keepCamera) resetCamera();
+  updateSun();
+  if (prep.exag !== state.exag || prep.flat !== flat2d()) { prep.blayer?.dispose(); buildGroundMesh(); groundMesh.material.needsUpdate = true; buildBuildings(); }
+  else adoptBuildings(prep.blayer);
+}
+
+// 비행 중 다음 구역: { lat, lon, size, ac, promise, prep }
+let nextRegion = null;
+function cancelNextRegion() {
+  if (!nextRegion) return;
+  nextRegion.ac.abort();
+  disposePrep(nextRegion.prep);
+  nextRegion = null;
+}
+/** 비행기가 지금 방향으로 가다 구역 끝(80%)에 닿는 곳을 구하고, 그 앞쪽에 생길 구역의 가운데(경위도) */
+function predictNextCenter(pos, dir) {
+  const lim = frame.half * 0.8;
+  let tHit = Infinity;
+  for (const [p, d] of [[pos.x, dir.x], [pos.z, dir.z]]) if (Math.abs(d) > 1e-6) tHit = Math.min(tHit, ((d > 0 ? lim : -lim) - p) / d);
+  if (!Number.isFinite(tHit) || tHit < 0) tHit = 0;
+  const ex = pos.x + dir.x * tHit, ez = pos.z + dir.z * tHit;
+  return frame.toLonLat(ex + dir.x * frame.half * 0.55, ez + dir.z * frame.half * 0.55);
+}
+/** 다음 구역을 뒤에서 미리 받아 만들고 GPU에 올려 둔다 */
+function prefetchNextRegion(pos, dir) {
+  cancelNextRegion();
+  const c = predictNextCenter(pos, dir), size = state.size, ac = new AbortController();
+  const nr = (nextRegion = { lat: c.lat, lon: c.lon, size, ac, prep: null, t0: performance.now() });
+  nr.promise = prepareRegion(c.lat, c.lon, size, ac.signal).then(async (p) => {
+    if (nextRegion !== nr) { disposePrep(p); return null; }
+    await gpuWarm(p);
+    if (nextRegion !== nr) { disposePrep(p); return null; }
+    nr.prep = p;
+    console.info(`[flight] 다음 구역 미리 만듦 ${Math.round(performance.now() - nr.t0)} ms (${p.vec?.buildings.length ?? 0}동)`);
+    return p;
+  }).catch((e) => { if (e.name !== 'AbortError') console.warn('다음 구역 미리 만들기 실패', e); if (nextRegion === nr) nextRegion = null; return null; });
+}
+/** 미리 만든(또는 만드는 중인) 다음 구역이 지금 비행기 자리를 넉넉히 덮는지 */
+function nextRegionFits(lat, lon) {
+  if (!nextRegion || nextRegion.size !== state.size) return false;
+  const f = nextRegion.prep?.frame ?? new Frame(nextRegion.lat, nextRegion.lon, nextRegion.size);
+  const p = f.toLocal(lon, lat);
+  return Math.abs(p.x) < f.half * 0.6 && Math.abs(p.z) < f.half * 0.6;
+}
+
+async function generate({ keepCamera = false, prepared = null } = {}) {
   const token = ++buildToken;
   abortCtl?.abort();
   abortCtl = new AbortController();
   const signal = abortCtl.signal;
-  frame = new Frame(state.lat, state.lon, state.size);
+  if (!prepared) cancelNextRegion();
+  frame = prepared?.frame ?? new Frame(state.lat, state.lon, state.size);
   syncHash();
   if (nvActive) {
     // 새 구역에 맞는 2D 지도가 바뀌면(예: 한국 밖이라 네이버 → 구글) 바꿔 띄우고, 쓸 지도가 없으면 다 만든 뒤 지도책으로
@@ -331,29 +467,13 @@ async function generate({ keepCamera = false } = {}) {
   $('export').disabled = $('export-pdf').disabled = $('export-png').disabled = $('export-jpg').disabled = true;
   closeLoc(); closePoi();
   try {
-    setStatus(t('st.terrain'), true);
-    const hp = loadHeights(frame, signal);
-    const vp = loadVector(frame, signal).catch((e) => { if (e.name === 'AbortError') throw e; console.warn(e); return null; });
-    heights = await hp;
-    if (token !== buildToken) return;
-    world.children.slice().forEach((c) => { c.removeFromParent(); if (c !== groundMesh) disposeTree(c); });
-    groundMesh?.geometry.dispose(); groundMesh = null; blayer = null;
-    buildGroundMesh();
-    selectAsset(null);
-    target = { x: 0, z: 0, alt: 0, set: false };
-    targetMarker.visible = false;
-    if (!keepCamera) resetCamera();
-    updateSun();
-    setStatus(t('st.ground'), true);
-    await applyGround(signal);
-    if (token !== buildToken) return;
-    setStatus(t('st.buildings'), true);
-    vec = await vp;
-    if (token !== buildToken) return;
-    buildBuildings();
+    // 받기·만들기(미리 만든 구역이 있으면 건너뜀) → 한 번에 바꾸기
+    const prep = prepared ?? await prepareRegion(state.lat, state.lon, state.size, signal, { flat: flat2d(), onStep: (m) => setStatus(m, true) });
+    if (token !== buildToken) { if (!prepared) disposePrep(prep); return; }
+    installRegion(prep, keepCamera);
     if (pendingAtlas) { pendingAtlas = false; if (nvActive) fallbackToAtlas('이곳은 네이버 지도가 자세히 보여 주지 않는 곳이라(구글 키도 없음) 2D를 지도책 모양으로 보여 드려요.'); }
     // 건물 원본 윤곽(OSM)으로 모양 다듬기 — 뒤에서 받아 오고, 오면 건물만 다시 만든다 (넓은 구역은 자료가 너무 커서 생략)
-    if (vec && state.size <= 1500) {
+    if (vec && state.size <= 1500 && !flight.active) { // 비행 중에는 건물을 다시 만들며 끊기지 않게 생략
       osmBuildingOutlines(frame, signal).then((outlines) => {
         if (token !== buildToken) return;
         const n = applyDetailedOutlines(vec, frame, outlines);
@@ -1079,13 +1199,26 @@ const flight = new Flight({
   onEdge: async (pos, dir) => {
     const asl = heights ? pos.y / state.exag + heights.base : pos.y;
     const plane = frame.toLonLat(pos.x, pos.z);
-    const ahead = frame.toLonLat(pos.x + dir.x * frame.half * 0.55, pos.z + dir.z * frame.half * 0.55);
-    state.lat = ahead.lat; state.lon = ahead.lon; state.placeName = '';
-    await generate({ keepCamera: true });
+    // 미리 만든(만드는 중인) 다음 구역이 비행기 자리를 덮으면 그것으로 바로 바꾼다
+    const nr = nextRegionFits(plane.lat, plane.lon) ? nextRegion : null;
+    const prep = nr && (nr.prep ?? await nr.promise);
+    if (prep && nextRegion === nr) {
+      nextRegion = null;
+      state.lat = prep.lat; state.lon = prep.lon; state.placeName = '';
+      await generate({ keepCamera: true, prepared: prep });
+    } else {
+      cancelNextRegion(); // 방향을 틀어 미리 만든 구역이 안 맞으면 지금 앞쪽으로 새로
+      const ahead = frame.toLonLat(pos.x + dir.x * frame.half * 0.55, pos.z + dir.z * frame.half * 0.55);
+      state.lat = ahead.lat; state.lon = ahead.lon; state.placeName = '';
+      await generate({ keepCamera: true });
+    }
     const p = frame.toLocal(plane.lon, plane.lat);
     return { x: p.x, z: p.z, y: heights ? (asl - heights.base) * state.exag : pos.y };
   },
+  // 구역 중간쯤 지나면 앞쪽 구역을 뒤에서 미리 만든다
+  onPrefetch: (pos, dir) => prefetchNextRegion(pos, dir),
   onExit: (pos, dir) => {
+    cancelNextRegion();
     document.body.classList.remove('flying');
     $('fly-btn').setAttribute('aria-pressed', 'false');
     // 끝난 자리를 내려다보는 시점으로
@@ -2892,7 +3025,7 @@ applyI18n();
 if (innerWidth <= 680) { document.body.classList.add('left-closed'); setAssistant(false, false); }
 else if (localStorage.getItem('rea3d.assistant') === 'closed') setAssistant(false, false);
 const chat = new ChatPanel({ execute, getState });
-if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; }, get vec() { return vec; }, get layer() { return blayer; } };
+if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; }, get vec() { return vec; }, get layer() { return blayer; }, startFlight };
 renderAssetList();
 resize();
 generate({ keepCamera: false });

@@ -317,10 +317,33 @@ if (vInfo.w < 2.5) {
   return m;
 }
 
+/** 다음 화면 그리기까지 기다린다(탭이 가려져 그리기가 멈춰도 50 ms 뒤에는 넘어간다) */
+const nextFrame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 50); });
+
 /** 건물 전체를 하나로 합친 메시. 건물마다 정점 범위를 기억해 색을 따로 바꾼다 */
 export class BuildingLayer {
-  /** opts.flat: 2D 지도책 모양(납작한 건물 윤곽) */
-  constructor(list, heightAt, opts = {}) {
+  /** opts.flat: 2D 지도책 모양(납작한 건물 윤곽). lazy면 만들지 않고 비워 둔다(BuildingLayer.create가 나눠서 만든다) */
+  constructor(list, heightAt, opts = {}, lazy = false) {
+    if (!lazy) for (const _ of this._build(list, heightAt, opts)); // eslint-disable-line no-unused-vars
+  }
+  /**
+   * 화면이 멈추지 않게 조금씩 나눠 만든다: 한 번에 budget ms만 일하고 다음 화면 그리기를 기다린다.
+   * (비행 중 다음 구역을 미리 만들 때 — 건물 수천 동을 한 번에 만들면 1초 가까이 멈춘다)
+   */
+  static async create(list, heightAt, opts = {}, { budget = 8, signal } = {}) {
+    const L = new BuildingLayer(list, heightAt, opts, true);
+    const it = L._build(list, heightAt, opts);
+    let t = performance.now();
+    while (!it.next().done) {
+      if (performance.now() - t < budget) continue;
+      await nextFrame();
+      if (signal?.aborted) { L.dispose(); throw new DOMException('aborted', 'AbortError'); }
+      t = performance.now();
+    }
+    return L;
+  }
+  /** 실제로 만드는 부분(제너레이터): 건물 하나마다, 합치기·윤곽선 앞에서 쉬어 갈 틈을 준다 */
+  *_build(list, heightAt, opts) {
     this.list = list;
     this.flat = !!opts.flat;
     const flat = this.flat;
@@ -329,10 +352,12 @@ export class BuildingLayer {
     this.selected = new Set();
     this.usageOn = false; // set usageOn: 셰이더에도 알린다
     this.usageEnabled = new Set();
-    const geos = [];
+    const geos = [], edgeParts = [];
+    let edgeLen = 0;
     this.starts = [];
     let offset = 0;
     for (const b of list) {
+      yield;
       const shape = new THREE.Shape(b.rings[0].map((q) => new THREE.Vector2(q.x, -q.z)));
       for (let i = 1; i < b.rings.length; i++) shape.holes.push(new THREE.Path(b.rings[i].map((q) => new THREE.Vector2(q.x, -q.z))));
       let base = Infinity, hiG = -Infinity;
@@ -401,9 +426,14 @@ export class BuildingLayer {
       this.starts.push(offset);
       offset += n;
       geos.push(g);
+      // 모서리 윤곽선은 건물마다 구해 두었다 끝에 잇는다(전체를 한 번에 구하면 1초 가까이 멈춘다)
+      const e = new THREE.EdgesGeometry(g, 30);
+      edgeParts.push(e.attributes.position.array); edgeLen += e.attributes.position.array.length;
+      e.dispose();
     }
     this.mesh = null;
     if (!geos.length) return;
+    yield;
     const merged = mergeGeometries(geos, false);
     geos.forEach((g) => g.dispose());
     this.colorAttr = merged.attributes.color;
@@ -412,7 +442,11 @@ export class BuildingLayer {
     this.mesh = new THREE.Mesh(merged, facadeMaterial(this.uniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uUsage: { value: this._usageOn ? 1 : 0 } }));
     // 모서리 윤곽선: 건물 모양이 또렷하게 (클릭 판정에서는 빠짐)
     // 화면 기준 굵기(약 1.5 px)의 윤곽선 — 1 px 선보다 건물 모서리가 또렷하다
-    const eg = new THREE.EdgesGeometry(merged, 30);
+    yield;
+    const edgePos = new Float32Array(edgeLen);
+    { let o = 0; for (const a of edgeParts) { edgePos.set(a, o); o += a.length; } }
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(edgePos, 3));
+    yield;
     this.edgeMat = new LineMaterial(flat ? { color: 0x8c7a62, linewidth: 1.3, transparent: true, opacity: 0.95 } : { color: 0x2f3842, linewidth: 1.5, transparent: true, opacity: 0.55 });
     this.edgeMat.resolution.set(innerWidth, innerHeight);
     const edges = new LineSegments2(new LineSegmentsGeometry().fromEdgesGeometry(eg), this.edgeMat);

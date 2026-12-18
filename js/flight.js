@@ -1,5 +1,6 @@
 // 비행 모드: 경비행기(간단한 비행 물리) · 드론(제자리 비행). 지면·건물 충돌, 계기 HUD, 따라가기/조종석 카메라.
-// 구역 끝에 다가가면 onEdge()로 앞쪽 구역을 새로 만들게 하고, 그동안은 멈춘다.
+// 구역 중간쯤(45%)을 지나면 onPrefetch()로 앞쪽 구역을 뒤에서 미리 만들게 하고,
+// 구역 끝(80%)에서 onEdge()로 바꾼다. 미리 만든 구역이 있으면 멈춤 없이 바로 바뀐다.
 import * as THREE from 'three';
 
 const G = 9.81;
@@ -372,10 +373,21 @@ export class Flight {
   checkEdge() {
     const f = this.frame();
     if (!f || this.loading || !this.onEdge) return;
+    // 미리 만들기: 중간을 지나면 한 번, 그 뒤 방향을 크게(35° 넘게) 틀면 다시
+    if (this.onPrefetch && (Math.abs(this.pos.x) > f.half * 0.45 || Math.abs(this.pos.z) > f.half * 0.45)) {
+      const d = this.dirFlat(), now = performance.now();
+      const turned = this._preFrame === f && this._preDir && this._preDir.dot(d) < Math.cos(THREE.MathUtils.degToRad(35));
+      if ((this._preFrame !== f || turned) && now - (this._preAt || 0) > 3000) {
+        this._preFrame = f; this._preDir = d.clone(); this._preAt = now;
+        this.onPrefetch(this.pos.clone(), d);
+      }
+    }
     const lim = f.half * 0.8;
     if (Math.abs(this.pos.x) < lim && Math.abs(this.pos.z) < lim) return;
     this.loading = true;
-    this.msg('다음 구역을 불러오는 중… (잠시 멈춤)');
+    const t0 = performance.now();
+    // 미리 만든 구역으로 바로 바뀌면 안내를 띄우지 않는다(잠깐이라도 걸리면 그때 띄움)
+    const note = setTimeout(() => this.msg('다음 구역을 불러오는 중… (잠시 멈춤)'), 250);
     const keepAgl = this.pos.y - this.heightAt(this.pos.x, this.pos.z);
     this.onEdge(this.pos.clone(), this.dirFlat()).then((p) => {
       if (p) {
@@ -387,8 +399,11 @@ export class Flight {
         const d = this.dirFlat();
         this.startAt = V(p.x, 0, p.z); this.startAt.heading = Math.atan2(d.x, -d.z);
       }
+      clearTimeout(note);
       this.msg('', 0);
-    }).catch((e) => this.msg(`다음 구역을 불러오지 못했습니다: ${e.message}`, 4)).finally(() => { this.loading = false; });
+      this.lastEdgeMs = Math.round(performance.now() - t0);
+      console.info(`[flight] 구역 전환 ${this.lastEdgeMs} ms`);
+    }).catch((e) => { clearTimeout(note); this.msg(`다음 구역을 불러오지 못했습니다: ${e.message}`, 4); }).finally(() => { this.loading = false; });
   }
 
   updateCamera(dt) {
