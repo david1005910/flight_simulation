@@ -7,8 +7,8 @@ export const CMDS = [
   'add_asset', 'remove_asset', 'recolor', 'resize', 'rotate', 'set_text', 'list_assets', 'select', 'focus',
   'go_to', 'radius', 'ground', 'labels', 'label_lang', 'map_source', 'buildings', 'shadows', 'sun_time', 'sun_date', 'sun_play', 'exaggeration', 'view', 'fit_width',
   'paint_buildings', 'select_buildings', 'count_buildings', 'clear_paint', 'clear_selection',
-  'usage', 'tour', 'store', 'medical', 'bus', 'memo_pins', 'mark_numbers',
-  'route', 'route_panel', 'photos', 'guide', 'menu_panel', 'export_glb', 'export_pdf', 'help',
+  'usage', 'tour', 'store', 'medical', 'bus', 'subway', 'memo_pins', 'mark_numbers',
+  'route', 'route_panel', 'photos', 'flight', 'guide', 'menu_panel', 'export_glb', 'export_pdf', 'export_image', 'help',
 ];
 
 // 용도 낱말 → 건물 용도 칸 id (categories.js의 USAGE)
@@ -165,6 +165,8 @@ function parseMap(s, low, { color, count }) {
   const A = (cmd, extra = {}) => ({ reply: '', actions: [{ cmd, ...extra }] });
   const off = /(끄|꺼|숨|감춰|없애|안\s*보|off|hide)/.test(low);
   const on = off ? 0 : 1;
+  if (/건물/.test(low) && /(2d|이차원|평면|납작|지도책)/.test(low) && !ADD_VERB.test(low)) return A('buildings', { value: 1, text: '2d' });
+  if (/건물/.test(low) && /(3d|입체)/.test(low) && !ADD_VERB.test(low)) return A('buildings', { value: 1, text: '3d' });
   const assetType = findType(s);
 
   // 건물 칠하기·고르기·세기
@@ -191,14 +193,26 @@ function parseMap(s, low, { color, count }) {
   if (/(관광|명소|tour)/.test(low) && !assetType) return A('tour', { value: on });
   if (/(상가|가게|상점|store|shop)/.test(low) && !assetType) return A('store', { value: on });
   if (/(병원|의료|약국|의원|치과|medical|hospital)/.test(low) && !assetType) return A('medical', { value: on });
+  if (/(지하철|전철|subway|metro)/.test(low) && /(역|노선|정보|켜|꺼|끄|표시|보여|숨)/.test(low) && !ADD_VERB.test(low)) return A('subway', { value: on });
   if ((/(정류장|교통\s*정보|bus stop|버스\s*(정보|노선))/.test(low) || (/버스/.test(low) && count == null && /(켜|꺼|끄|표시|보여|숨)/.test(low))) && !ADD_VERB.test(low)) return A('bus', { value: on });
   if (/(메모)/.test(low) && /(숨|보여|켜|꺼|표시)/.test(low)) return A('memo_pins', { value: on });
   if (/(번호)/.test(low) && /(숨|보여|켜|꺼|표시)/.test(low)) return A('mark_numbers', { value: on });
+
+  // 비행 모드 ("비행기 놓아줘" 같은 배치 요청과 구분: 비행 모드·조종·날기·타기만)
+  if (/(비행|비행기|드론|flight|plane|drone)/.test(low) && /(속도|속력|speed|빠르게|느리게|천천히)/.test(low)) {
+    const n = s.match(/(\d{2,3})\s*(km|킬로|키로)?/);
+    return A('flight', { text: 'speed', value: n ? +n[1] : undefined, place: /(느리|천천|줄|낮|slow)/.test(low) ? '느리게' : '빠르게' });
+  }
+  if (/(비행\s*모드|비행\s*(끝|종료|그만)|조종|날아\s*(보|다니)|날려|비행\s*하|비행기\s*(타|몰)|드론\s*(타|몰|띄|조종)|flight\s*mode|fly)/.test(low)) {
+    if (/(끝|종료|그만|멈춰|stop)/.test(low)) return A('flight', { text: 'stop' });
+    return A('flight', { text: /(드론|drone)/.test(low) ? 'drone' : 'plane' });
+  }
 
   // 지도
   const lang = low.match(/(한국어|영어|일본어|중국어|현지어|korean|english|japanese|chinese)/);
   if (lang && /(글자|지명|라벨|label|언어)/.test(low)) return A('label_lang', { text: { 한국어: 'ko', korean: 'ko', 영어: 'en', english: 'en', 일본어: 'ja', japanese: 'ja', 중국어: 'zh', chinese: 'zh' }[lang[1]] || 'local' });
   if (/(브이월드|vworld|v-world)/.test(low)) return A('map_source', { text: 'vworld' });
+  if (/(네이버|naver)/.test(low) && /(지도|map)/.test(low) && !/(거리뷰|스트리트|길찾)/.test(low)) return A('map_source', { text: 'naver' });
   if (/(공개\s*지도|osm|오픈스트리트맵)/.test(low) && /(출처|바꿔|으로)/.test(low)) return A('map_source', { text: 'open' });
   if (/(2d|평면\s*지도|이차원)/.test(low)) return A('view', { text: '2d' });
   if (/(3d|입체)/.test(low) && !assetType) return A('view', { text: '3d' });
@@ -225,6 +239,7 @@ function parseMap(s, low, { color, count }) {
   if (/(사진|photo)/.test(low) && !/(위성)/.test(low)) return A('photos');
   if (/(사용법|조작법|가이드|guide)/.test(low)) return A('guide');
   if (/(메뉴|왼쪽\s*패널)/.test(low) && /(열|닫|접|펼)/.test(low)) return A('menu_panel', { value: /(닫|접)/.test(low) ? 0 : 1 });
+  if (/(png|jpe?g|이미지|사진\s*(으로|파일)|그림\s*(으로|파일)|캡처|스크린샷)/.test(low) && /(저장|내보내|다운|캡처|스크린샷|save)/.test(low)) return A('export_image', { text: /png/.test(low) ? 'png' : 'jpeg' });
   if (/pdf|안내도/.test(low)) return A('export_pdf');
   return null;
 }
@@ -272,14 +287,15 @@ Actions (fields beyond cmd are optional):
 - go_to: place (a place name or address to search; the map is rebuilt there).
 - radius: value = area side length in meters (200-3000). exaggeration: value 1-5.
 - ground: text "photo" (satellite), "map" (light map), or "dark".
-- labels / buildings / shadows / usage (building-use colors) / tour / store / medical / bus / memo_pins / mark_numbers: value 1 (on) or 0 (off).
-- label_lang: text "local", "ko", "en", "ja" or "zh". map_source: text "open" or "vworld".
+- labels / buildings / shadows / usage (building-use colors) / tour / store / medical / bus / subway (subway stations & lines) / memo_pins / mark_numbers: value 1 (on) or 0 (off).
+- label_lang: text "local", "ko", "en", "ja" or "zh". map_source: text "open", "vworld" or "naver".
 - sun_time: value = local hour, e.g. 17.5 for 5:30 pm; optional text "winter" | "equinox" | "summer" | "today" also sets the date. sun_date: text "winter" | "equinox" | "summer" | "today" or "YYYY-MM-DD". sun_play: value 1 or 0.
 - view: text "2d", "3d", "top" or "perspective". fit_width.
 - paint_buildings: color, count, target = "tallest" (default) | "shortest" | "selected" | "painted" | "all" | "usage:<id>" where id is k01 detached house, k02 apartments, kZ3 neighbourhood shops, k05 culture, k06 religious, k07 retail, k08 transport, k09 medical, k10 education, k13 sports, k14 office, k15 lodging, k17 factory, k18 warehouse. Color "" or omitted picks one; to remove color use clear_paint. Painted buildings get numbers 1, 2, 3 per color.
 - select_buildings: same targets. count_buildings: report building statistics. clear_paint. clear_selection.
 - route: text "<from> → <to>" (place names), drives by car. route_panel: value 1/0.
-- photos (nearby photos), guide (controls help), menu_panel (value 1/0), export_glb, export_pdf.
+- flight: text "plane", "drone" or "stop" (flight simulator mode); text "speed" with value = target km/h (or place "빠르게"/"느리게") sets flight speed.
+- photos (nearby photos), guide (controls help), menu_panel (value 1/0), export_glb, export_pdf, export_image (text "png" or "jpeg").
 - help.
 
 The current app state comes with each request as JSON. Use it to resolve "this", "that one", "the trees", and to answer questions such as how many assets there are.`;

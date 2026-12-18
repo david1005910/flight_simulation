@@ -97,12 +97,46 @@ async function renderRaster(frame, url, maxZ, limit, signal, fill = '#5b6650') {
   return { canvas: cv, ok, total };
 }
 
-/** 지면 캔버스. opts: { ground, labels, lang, vworld, maxTex } */
+/**
+ * 네이버 지도(공식 Static Map API, 서버 프록시) — 영역을 n×n 칸으로 나눠 칸마다 한 장씩 받아 이어 붙인다.
+ * 각 장의 네이버 로고·저작권 표시는 그대로 둔다.
+ */
+async function renderNaver(frame, ground, { labels, lang, W }, signal) {
+  const b = frame.nb();
+  const span = b.gx2 - b.gx1;
+  const n = W >= 4096 ? 4 : 2;
+  const cell = span / n;
+  const L = Math.min(20, Math.floor(Math.log2(1024 / (256 * cell)))); // 칸 하나가 1024px 이하가 되는 가장 큰 레벨
+  const px = Math.max(16, Math.round(cell * 256 * 2 ** L));
+  const maptype = ground === 'photo' ? (labels ? 'satellite' : 'satellite_base') : 'basic';
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = W;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#e8e6e1'; ctx.fillRect(0, 0, W, W);
+  const toLonLat = (gx, gy) => [gx * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * gy))) * 180) / Math.PI];
+  let ok = 0;
+  const jobs = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const [lon, lat] = toLonLat(b.gx1 + (i + 0.5) * cell, b.gy1 + (j + 0.5) * cell);
+    const url = `/api/nvstatic?maptype=${maptype}&level=${L}&w=${px}&h=${px}&center=${lon.toFixed(7)},${lat.toFixed(7)}&lang=${['ko', 'en', 'ja', 'zh'].includes(lang) ? lang : 'ko'}`;
+    jobs.push(fetchBitmap(url, signal).then((bm) => { ctx.drawImage(bm, (i * W) / n, (j * W) / n, W / n, W / n); ok++; }).catch((e) => console.warn('naver static', e.message)));
+  }
+  await Promise.all(jobs);
+  if (ground === 'dark') { const t = document.createElement('canvas'); t.width = t.height = W; const c2 = t.getContext('2d'); c2.filter = 'invert(0.92) hue-rotate(180deg) saturate(0.6) brightness(0.9)'; c2.drawImage(cv, 0, 0); return { canvas: t, ok, total: n * n }; }
+  return { canvas: cv, ok, total: n * n };
+}
+
+/** 지면 캔버스. opts: { ground, labels, lang, vworld, naver, maxTex } */
 export async function loadGround(frame, opts, signal) {
   const limit = Math.min(opts.maxTex, 4096);
   const W = frame.size > 1200 ? Math.min(4096, limit) : 2048;
   const src = opts.vworld && VWORLD_GROUNDS[opts.ground] ? VWORLD_GROUNDS[opts.ground] : GROUNDS[opts.ground] ?? GROUNDS.photo;
   let canvas, credit = src.credit, note = '';
+  if (opts.naver) {
+    const r = await renderNaver(frame, opts.ground, { labels: opts.labels, lang: opts.lang === 'local' ? 'ko' : opts.lang, W }, signal);
+    if (r.ok) return { canvas: r.canvas, credit: '© NAVER Corp.', note: r.ok < r.total ? 'groundFail' : '' };
+    note = 'groundFail'; // 네이버 실패 → 아래 공개 지도로
+  }
   if (src.raster) {
     const r = await renderRaster(frame, src.raster, src.maxZ, limit, signal);
     if (!r.ok) note = 'groundFail';

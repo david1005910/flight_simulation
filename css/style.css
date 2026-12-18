@@ -264,3 +264,83 @@ body.sv-pick #viewport canvas { cursor: crosshair; }
 .chip.line { font-weight: 700; }
 @media (max-width: 680px) { #sv-panel { left: 6px; right: 6px; height: 55%; } }
 .sv-big { position: absolute; right: 6px; bottom: 6px; z-index: 5; padding: 3px 8px; font-size: 12px; background: #000a; border-color: #fff5; }
+
+/* 비행 모드 */
+#fly-start { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, 92%); z-index: 25; }
+.fly-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.fly-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px; text-align: left; white-space: normal; }
+.fly-pick button b { font-size: 15px; }
+.fly-pick button small { color: var(--mut); line-height: 1.35; }
+#fly-hud { position: absolute; inset: 0; pointer-events: none; z-index: 17; font-variant-numeric: tabular-nums; }
+#fly-hud .fh-box { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
+#fly-hud .fh-left { left: 14px; } #fly-hud .fh-right { right: 64px; }
+body.right-closed #fly-hud .fh-right { right: 96px; }
+#fly-hud .fh-box > div { background: #0b1418b8; border: 1px solid #ffffff22; border-radius: 8px; padding: 5px 10px; min-width: 104px; color: #e9f3f2; }
+#fly-hud .fh-box small { display: block; font-size: 10.5px; color: #a9c0bd; }
+#fly-hud .fh-box b { font-size: 22px; font-weight: 700; color: #fff; } #fly-hud .fh-box b.sm { font-size: 13px; }
+#fly-hud .fh-box b + small { display: inline; margin-left: 3px; }
+#fly-hud .fh-thr i { display: block; height: 8px; margin-top: 4px; border-radius: 4px; background: #ffffff22; overflow: hidden; }
+#fly-hud .fh-thr span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #8FDCCF, #FFD66B, #FF8FAB); }
+#fly-hud #fh-att { position: absolute; left: 50%; top: auto; bottom: 46px; transform: translateX(-50%); width: 150px !important; height: 150px !important; filter: drop-shadow(0 3px 10px #0008); }
+#fh-warn { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: #d9443bcc; color: #fff; font-weight: 700; padding: 6px 14px; border-radius: 8px; letter-spacing: .5px; }
+#fh-msg { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); background: #0b1418cc; color: #fff; padding: 8px 16px; border-radius: 10px; font-size: 15px; max-width: 80%; text-align: center; }
+#fh-help { position: absolute; left: 14px; bottom: 44px; max-width: calc(50% - 100px); background: #0b1418a8; color: #d7e6e4; font-size: 11.5px; line-height: 1.55; padding: 6px 10px; border-radius: 8px; }
+body.flying #map-buttons > :not(#fly-btn) { display: none; }
+@media (max-width: 680px) { #fly-hud .fh-box b { font-size: 16px; } #fh-help { display: none; } #fly-hud #fh-att { width: 110px !important; height: 110px !important; } }
+
+/* 비행: 속도 조절 */
+#fh-speedctl { position: absolute; right: 16px; bottom: 150px; display: flex; flex-direction: column; gap: 6px; min-width: 150px; pointer-events: auto; }
+#fh-speedctl .row { display: flex; align-items: baseline; gap: 6px; }
+#fh-speedctl .row b { font-size: 22px; min-width: 46px; text-align: right; }
+#fh-speedctl button { width: 30px; height: 28px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+#fh-speedctl button:hover { background: rgba(255,255,255,.25); }
+#fh-speedctl #fh-faster { margin-left: auto; }
+#fh-speedctl input[type=range] { width: 100%; accent-color: #8FDCCF; }
+
+/* 관광 사진: 탭·장소 묶음 */
+#photo-tabs { display: flex; gap: 4px; margin: 4px 0 8px; border-bottom: 1px solid rgba(127,127,127,.25); }
+#photo-tabs button { background: none; border: 0; padding: 6px 10px; border-bottom: 2px solid transparent; color: inherit; opacity: .7; cursor: pointer; }
+#photo-tabs button.on { opacity: 1; border-bottom-color: #3cc8b4; font-weight: 600; }
+#photo-grid { max-height: 66vh; overflow: auto; }
+#photo-grid .ph-place { grid-column: 1 / -1; margin: 10px 0 2px; font-size: 15px; }
+#photo-grid .ph-place .link { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 700; cursor: pointer; aspect-ratio: auto; }
+#photo-grid .ph-place .link:hover { text-decoration: underline; }
+#photo-grid .ph-more { text-align: center; }
+#photo-grid .ph-more button { aspect-ratio: auto; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: transparent; color: inherit; cursor: pointer; }
+
+/* 버스 도착·운행 정보 */
+.bus-arr { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 6px; }
+.bus-arr li { padding: 6px 8px; border-radius: 8px; background: rgba(127,127,127,.08); }
+.ba-top { display: flex; align-items: center; gap: 6px; }
+.ba-top .link { margin-left: auto; }
+.chip.bus { color: #fff; border: 0; font-weight: 700; padding: 1px 8px; border-radius: 10px; }
+.bb { display: inline-block; font-size: 11px; color: #fff; background: #607080; border-radius: 6px; padding: 0 5px; margin-left: 3px; vertical-align: 1px; }
+.bb.low { background: #2B7BD6; } .bb.last { background: #8a3df0; }
+.bus-route { border-left: 4px solid; padding: 6px 10px; margin-top: 8px; border-radius: 6px; background: rgba(127,127,127,.06); }
+.bus-route dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+.bus-route dt { opacity: .7; }
+.link { background: none; border: 0; padding: 0; color: #2aa894; cursor: pointer; font: inherit; }
+
+/* 나침반: 지도 방향에 맞춰 돈다 */
+#compass { width: 64px; height: 76px; padding: 2px; display: flex; flex-direction: column; align-items: center; gap: 0; background: var(--card); border-radius: 14px; align-self: flex-end; cursor: pointer; }
+#compass svg { width: 58px; height: 58px; perspective: 200px; overflow: visible; }
+#compass-dial { transform-origin: 0 0; transition: transform 0.08s linear; }
+#compass .cp-ring { fill: rgba(255,255,255,0.92); stroke: #2f3a40; stroke-width: 2.5; }
+#compass .cp-ticks line { stroke: #55616a; stroke-width: 1.6; }
+#compass text { text-anchor: middle; font: 700 13px sans-serif; fill: #3b464e; dominant-baseline: middle; }
+#compass .cp-n { fill: #E14B4B; font-size: 15px; }
+#compass .cp-needle-n { fill: #E14B4B; } #compass .cp-needle-s { fill: #9aa6ae; } #compass .cp-hub { fill: #2f3a40; }
+#compass small { font-size: 11px; line-height: 1; opacity: .85; }
+body.flying #map-buttons > #compass { display: flex; }
+
+/* 내 주변 패널 */
+#near-panel { right: 128px; top: 50px; width: 340px; max-height: calc(100% - 110px); overflow: auto; z-index: 18; }
+body.right-closed #near-panel { right: 160px; }
+#near-panel h4 { margin: 10px 0 4px; }
+#near-panel .near-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+#near-panel .near-list > li > button.row-btn { width: 100%; display: flex; gap: 6px; align-items: baseline; text-align: left; background: rgba(127,127,127,.08); border: 0; border-radius: 8px; padding: 6px 8px; color: inherit; cursor: pointer; font: inherit; }
+#near-panel .near-list > li > button.row-btn:hover { background: rgba(127,127,127,.16); }
+#near-panel .near-list .d { margin-left: auto; opacity: .7; font-size: 12px; white-space: nowrap; }
+#near-panel .near-more { padding: 4px 4px 8px 12px; }
+#near-btn[aria-pressed="true"] { border-color: #2B7BD6; color: #2B7BD6; }
+@media (max-width: 680px) { #near-panel { left: 6px; right: 6px; width: auto; top: auto; bottom: 44px; max-height: 55%; } }

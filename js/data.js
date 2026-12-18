@@ -33,6 +33,13 @@ export async function buildingRegister(lat, lon) {
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 async function overpass(q, signal) {
   let last;
+  // 먼저 우리 서버 프록시(미러 전환·캐시), 안 되면 브라우저에서 직접
+  try {
+    const r = await fetch(`/api/overpass?${new URLSearchParams({ q })}`, { signal });
+    if (r.ok) return await r.json();
+    last = new Error((await r.json().catch(() => ({}))).error || `Overpass 프록시 ${r.status}`);
+    if (r.status === 502) throw last; // 서버가 이미 모든 미러를 시도함
+  } catch (e) { if (signal?.aborted || e === last) throw e; }
   for (const ep of OVERPASS) {
     try {
       // 서버 하나가 느리거나 막히면(406·429·504) 오래 기다리지 않고 다음 서버로
@@ -95,6 +102,8 @@ export async function busRoutesAt(lat, lon) {
     .filter((r) => !seen.has(r.ref) && seen.add(r.ref)).sort((a, b) => a.ref.localeCompare(b.ref, 'ko', { numeric: true }));
 }
 export async function busArrivals(ars) { return api('arrivals', { ars }); }
+export async function busRouteInfo(id) { return api('busroute', { id }); }
+export async function busPositions(id) { return api('buspos', { id }); }
 
 // ── 위키백과·위키미디어 공용 ──
 export async function wikiSummary(name, lang = 'ko') {
@@ -153,13 +162,13 @@ rel["route"~"^(subway|light_rail|train)$"](${bb});out geom(${bb});`;
     if (e.type === 'relation') continue;
     const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
     if (lat == null) continue;
-    if (t.railway === 'subway_entrance') { exits.push({ id: `osm:${e.type}${e.id}`, name: t.ref ? `${t.ref}번 출구` : (t.name || '출입구'), exit: t.ref || '', lat, lon, layers: { bus: 'subway_exit' }, source: 'osm' }); continue; }
+    if (t.railway === 'subway_entrance') { exits.push({ id: `osm:${e.type}${e.id}`, name: t.ref ? `${t.ref}번 출구` : (t.name || '출입구'), exit: t.ref || '', lat, lon, layers: { subway: 'subway_exit' }, source: 'osm' }); continue; }
     const name = t['name:ko'] || t.name;
     if (!name) continue;
     const key = name.replace(/\s|역$/g, '');
     const kind = /subway|light_rail/.test(t.station || '') || t.subway === 'yes' ? 'subway_station' : 'rail_station';
-    if (seen.has(key)) { const o = seen.get(key); if (kind === 'subway_station') o.layers.bus = kind; continue; } // 같은 역 여러 점은 하나로
-    const p = { id: `osm:${e.type}${e.id}`, name: /역$/.test(name) ? name : `${name}역`, names: { ko: name, en: t['name:en'] }, lat, lon, layers: { bus: kind }, source: 'osm', lines: [] };
+    if (seen.has(key)) { const o = seen.get(key); if (kind === 'subway_station') o.layers.subway = kind; continue; } // 같은 역 여러 점은 하나로
+    const p = { id: `osm:${e.type}${e.id}`, name: /역$/.test(name) ? name : `${name}역`, names: { ko: name, en: t['name:en'] }, lat, lon, layers: { subway: kind }, source: 'osm', lines: [] };
     seen.set(key, p); stations.push(p);
   }
   for (const r of rels) {
@@ -180,3 +189,35 @@ rel["route"~"^(subway|light_rail|train)$"](${bb});out geom(${bb});`;
   return { stations, exits, lines: [...uniq.values()] };
 }
 export async function subwayArrivals(name) { return api('subway', { name }); }
+
+// ── 건물 원본 윤곽(OSM, 단순화 전) — 지도 타일의 단순화된 모양을 실제 모양으로 바꿀 때 ──
+export async function osmBuildingOutlines(frame, signal) {
+  const s = frame.toLonLat(-frame.half, frame.half), n = frame.toLonLat(frame.half, -frame.half);
+  const bb = `${s.lat.toFixed(6)},${s.lon.toFixed(6)},${n.lat.toFixed(6)},${n.lon.toFixed(6)}`;
+  const j = await overpass(`[out:json][timeout:40];way["building"](${bb});out geom;`, signal);
+  return (j.elements || []).filter((e) => e.geometry?.length >= 4).map((e) => e.geometry.map((g) => [g.lon, g.lat]));
+}
+
+/** 한국관광공사 관광 사진: 영역 안 관광지별 사진 묶음 */
+export async function tourPhotos(lat, lon, radius, signal) {
+  return api('tourphotos', { lat, lon, radius }, signal);
+}
+
+// ── 내 주변(위치기반) ──
+/** 가까운 버스 정류장 (서울 버스 키) */
+export async function nearbyBusStops(lat, lon, radius = 400) { return api('bus', { lat, lon, radius }); }
+/** 가까운 관광지 (관광공사 키) */
+export async function nearbyTour(lat, lon, radius = 1500) { return api('tour', { lat, lon, radius }); }
+/** 가까운 지하철역 (OSM, 서버 프록시·캐시) */
+export async function nearbyStations(lat, lon, radius = 1200, signal) {
+  const q = `[out:json][timeout:20];(nwr["railway"="station"]["station"~"subway|light_rail"](around:${radius},${lat.toFixed(5)},${lon.toFixed(5)});nwr["public_transport"="station"]["subway"="yes"](around:${radius},${lat.toFixed(5)},${lon.toFixed(5)}););out center tags;`;
+  const j = await overpass(q, signal);
+  const seen = new Map();
+  for (const e of j.elements || []) {
+    const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
+    const name = (t['name:ko'] || t.name || '').replace(/\s*\(.*\)$/, '').replace(/역$/, '');
+    if (!name || !Number.isFinite(la)) continue;
+    if (!seen.has(name)) seen.set(name, { name: `${name}역`, names: { ko: name }, lat: la, lon: lo, lines: [], layers: { subway: 'subway_station' } });
+  }
+  return [...seen.values()];
+}

@@ -2,6 +2,18 @@
 import { parseLocal } from '../js/chat.js';
 
 const cases = [
+  ['png로 저장해줘', { cmd: 'export_image', text: 'png' }],
+  ['지도를 jpeg 이미지로 저장', { cmd: 'export_image', text: 'jpeg' }],
+  ['비행 속도 200으로 해줘', { cmd: 'flight', text: 'speed', value: 200 }],
+  ['비행기 속도 느리게', { cmd: 'flight', text: 'speed', place: '느리게' }],
+  ['건물을 2D로 보여줘', { cmd: 'buildings', text: '2d' }],
+  ['건물 3D 입체로', { cmd: 'buildings', text: '3d' }],
+  ['지하철 역과 노선을 표시해줘', { cmd: 'subway', value: 1 }],
+  ['지하철 노선 꺼줘', { cmd: 'subway', value: 0 }],
+  ['비행 모드 시작', { cmd: 'flight', text: 'plane' }],
+  ['드론 날려줘', { cmd: 'flight', text: 'drone' }],
+  ['비행기 타고 날아보자', { cmd: 'flight', text: 'plane' }],
+  ['비행 모드 끝내줘', { cmd: 'flight', text: 'stop' }],
   ['나무 10그루 심어줘', { cmd: 'add_asset', type: 'tree', count: 10, where: 'around_target' }],
   ['빨간 자동차 3대 추가', { cmd: 'add_asset', type: 'car', count: 3, color: 'red' }],
   ['여기에 100m 타워 세워줘', { cmd: 'add_asset', type: 'tower', value: 100, count: 1 }],

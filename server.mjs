@@ -43,6 +43,7 @@ const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n
 // 짧은 메모리 캐시 + 키별 하루 호출 수 제한(공공 API 한도 보호)
 const cache = new Map();
 const daily = new Map();
+const overpassCache = new Map();
 async function upstream(url, { headers = {}, ttl = 600_000, bucket = 'default', limit = 5000, timeout = 15000 } = {}) {
   const hit = cache.get(url);
   if (hit && hit.until > Date.now()) return hit.body;
@@ -86,7 +87,7 @@ function nominatimGate(fn) {
 const api = {
   status: async () => ({
     vworld: !!K.vworld, vworldTiles: !!K.vworld, register: !!(K.dataGo && K.vworld), tour: !!K.dataGo, store: !!K.dataGo,
-    medical: !!K.dataGo, bus: !!K.bus, naverRoute: !!(K.naverId && K.naverSecret), naverPano: !!K.naverId, subwayLive: !!K.subway,
+    medical: !!K.dataGo, bus: !!K.bus, naverRoute: !!(K.naverId && K.naverSecret), naverPano: !!K.naverId, naverMap: !!(K.naverId && K.naverSecret), subwayLive: !!K.subway,
     naverClientId: K.naverId || null, feedback: true, visitors: true,
   }),
 
@@ -252,6 +253,32 @@ const api = {
     })).filter((x) => Number.isFinite(x.lat));
   },
 
+  // 관광 사진 (한국관광공사 TourAPI: 위치기반 관광지 → 장소마다 detailImage2 사진)
+  tourphotos: async (p) => {
+    if (!K.dataGo) throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status: 503 });
+    const lat = num(p.lat, -90, 90), lon = num(p.lon, -180, 180), radius = Math.min(num(p.radius, 100, 5000) ?? 800, 5000);
+    const base = { serviceKey: K.dataGo, MobileOS: 'ETC', MobileApp: 'Map3DStudio', _type: 'json' };
+    const places = [];
+    for (const type of [12, 14, 15]) { // 관광지 · 문화시설 · 축제/행사
+      const j = await upstream(`https://apis.data.go.kr/B551011/KorService2/locationBasedList2?${qs({ ...base, mapX: lon, mapY: lat, radius, arrange: 'E', numOfRows: 30, pageNo: 1, contentTypeId: type })}`, { bucket: 'datago', limit: 9000, ttl: 86_400_000 }).catch(() => null);
+      for (const it of j ? dataGoItems(j) : []) places.push(it);
+    }
+    places.sort((x, y) => +x.dist - +y.dist);
+    const pick = places.slice(0, 24);
+    const out = [];
+    for (let i = 0; i < pick.length; i += 6) {
+      await Promise.all(pick.slice(i, i + 6).map(async (it) => {
+        const j = await upstream(`https://apis.data.go.kr/B551011/KorService2/detailImage2?${qs({ ...base, contentId: it.contentid, imageYN: 'Y', numOfRows: 100, pageNo: 1 })}`, { bucket: 'datago', limit: 9000, ttl: 86_400_000 }).catch(() => null);
+        const imgs = (j ? dataGoItems(j) : []).map((x) => ({ url: x.originimgurl, thumb: x.smallimageurl || x.originimgurl }));
+        const first = it.firstimage ? [{ url: it.firstimage, thumb: it.firstimage2 || it.firstimage }] : [];
+        const seen = new Set(), photos = [];
+        for (const ph of [...first, ...imgs]) { if (!ph.url || seen.has(ph.url)) continue; seen.add(ph.url); photos.push({ url: ph.url.replace(/^http:/, 'https:'), thumb: ph.thumb.replace(/^http:/, 'https:') }); }
+        if (photos.length) out.push({ id: it.contentid, name: it.title, lat: +it.mapy, lon: +it.mapx, dist: Math.round(+it.dist), address: [it.addr1, it.addr2].filter(Boolean).join(' '), photos });
+      }));
+    }
+    return out.sort((x, y) => y.photos.length - x.photos.length || x.dist - y.dist);
+  },
+
   // 상가정보 (소상공인시장진흥공단 상가(상권)정보 반경 조회)
   store: async (p) => {
     if (!K.dataGo) throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status: 503 });
@@ -316,7 +343,60 @@ const api = {
     if (!K.bus) throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status: 503 });
     const ars = String(p.ars || '').replace(/\D/g, '').slice(0, 5);
     const j = await upstream(`http://ws.bus.go.kr/api/rest/stationinfo/getStationByUid?${qs({ serviceKey: K.bus, arsId: ars, resultType: 'json' })}`, { bucket: 'bus', ttl: 20_000 });
-    return (j?.msgBody?.itemList ?? []).map((it) => ({ route: it.rtNm, msg1: it.arrmsg1, msg2: it.arrmsg2, dir: it.adirection || '' }));
+    const tm = (x) => { const v = String(x || '').trim(); return /^\d{4}/.test(v) ? `${v.slice(0, 2)}:${v.slice(2, 4)}` : /^\d{12,14}$/.test(v) ? `${v.slice(8, 10)}:${v.slice(10, 12)}` : ''; };
+    return (j?.msgBody?.itemList ?? []).map((it) => ({
+      route: it.rtNm, routeId: it.busRouteId, type: +it.routeType || 0, dir: it.adirection || '', next: it.nxtStn || '',
+      msg1: it.arrmsg1, msg2: it.arrmsg2, sec1: +it.arrmsgSec1 || null, sec2: +it.arrmsgSec2 || null,
+      low1: it.busType1 === '1', low2: it.busType2 === '1', cong1: +it.congestion1 || 0, cong2: +it.congestion2 || 0,
+      last1: it.isLast1 === '1', plate1: it.plainNo1 || '', first: tm(it.firstTm), lastTm: tm(it.lastTm), term: +it.term || null, stId: it.stId,
+    }));
+  },
+  // 버스 노선 운행 정보 + 노선 경로 (하루 캐시)
+  busroute: async (p) => {
+    if (!K.bus) throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status: 503 });
+    const id = String(p.id || '').replace(/\D/g, '').slice(0, 12);
+    const [info, path] = await Promise.all([
+      upstream(`http://ws.bus.go.kr/api/rest/busRouteInfo/getRouteInfo?${qs({ serviceKey: K.bus, busRouteId: id, resultType: 'json' })}`, { bucket: 'bus', ttl: 86_400_000 }),
+      upstream(`http://ws.bus.go.kr/api/rest/busRouteInfo/getRoutePath?${qs({ serviceKey: K.bus, busRouteId: id, resultType: 'json' })}`, { bucket: 'bus', ttl: 86_400_000 }),
+    ]);
+    const it = info?.msgBody?.itemList?.[0];
+    if (!it) throw Object.assign(new Error('노선 정보 없음'), { status: 404 });
+    const tm = (x) => { const v = String(x || '').trim(); return /^\d{12,14}$/.test(v) ? `${v.slice(8, 10)}:${v.slice(10, 12)}` : ''; };
+    return {
+      id, name: it.busRouteNm, type: +it.routeType || 0, from: it.stStationNm, to: it.edStationNm, term: +it.term || null,
+      first: tm(it.firstBusTm), last: tm(it.lastBusTm), length: +it.length || null, corp: it.corpNm || '',
+      path: (path?.msgBody?.itemList ?? []).map((q) => [+q.gpsX, +q.gpsY]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)),
+    };
+  },
+  // 노선의 실시간 버스 위치 (10초 캐시)
+  buspos: async (p) => {
+    if (!K.bus) throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status: 503 });
+    const id = String(p.id || '').replace(/\D/g, '').slice(0, 12);
+    const j = await upstream(`http://ws.bus.go.kr/api/rest/buspos/getBusPosByRtid?${qs({ serviceKey: K.bus, busRouteId: id, resultType: 'json' })}`, { bucket: 'bus', ttl: 10_000 });
+    return (j?.msgBody?.itemList ?? []).map((b) => ({ id: b.vehId, plate: b.plainNo, lat: +b.gpsY, lon: +b.gpsX, low: b.busType === '1', cong: +b.congetion || 0, full: b.isFullFlag === '1', last: b.islastyn === '1', stopped: b.stopFlag === '1' })).filter((b) => Number.isFinite(b.lat));
+  },
+
+  // OpenStreetMap Overpass 프록시: 미러를 차례로, JSON이 아닌 답(200 + 오류 HTML)은 실패로 보고, 6시간 캐시
+  overpass: async (p) => {
+    const q = String(p.q || '');
+    if (!q.startsWith('[out:json]') || q.length > 4000) throw Object.assign(new Error('잘못된 질의'), { status: 400 });
+    const hit = overpassCache.get(q);
+    if (hit && hit.until > Date.now()) return hit.body;
+    const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+    let last;
+    for (const ep of MIRRORS) {
+      try {
+        const r = await fetch(ep, { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'User-Agent': 'Map3DStudio/0.2 (self-hosted map viewer)', Accept: 'application/json' }, signal: AbortSignal.timeout(40000) });
+        const text = await r.text();
+        if (!r.ok || !text.trimStart().startsWith('{')) throw new Error(`${new URL(ep).host} ${r.status}`);
+        const body = JSON.parse(text);
+        if (body.remark && /error|timed out/i.test(body.remark) && !body.elements?.length) throw new Error(`${new URL(ep).host} ${body.remark.slice(0, 80)}`);
+        if (overpassCache.size > 200) overpassCache.delete(overpassCache.keys().next().value);
+        overpassCache.set(q, { body, until: Date.now() + 6 * 3600_000 });
+        return body;
+      } catch (e) { last = e; console.warn('[overpass]', e.message); }
+    }
+    throw Object.assign(new Error(`Overpass 서버 모두 실패 (${last?.message})`), { status: 502 });
   },
 
   // 자동차 길찾기 (네이버 클라우드 Directions 5)
@@ -361,6 +441,25 @@ createServer(async (req, res) => {
   const path = decodeURIComponent(url.pathname);
   // 브이월드 WMTS 타일 프록시: /api/vwtile/{Base|Satellite|midnight|white|Hybrid}/{z}/{y}/{x}
   const vt = path.match(/^\/api\/vwtile\/(Base|Satellite|midnight|white|Hybrid)\/(\d{1,2})\/(\d+)\/(\d+)$/);
+  // 네이버 Static Map 프록시(공식 NCP API, 키는 서버에만): /api/nvstatic?maptype=&level=&center=lon,lat&w=&h=&lang=
+  if (path === '/api/nvstatic') {
+    if (!K.naverId || !K.naverSecret) return send(res, 503, { error: 'NAVER_CLIENT_ID/SECRET 없음' });
+    const q = url.searchParams;
+    const maptype = q.get('maptype'), level = +q.get('level'), w = +q.get('w'), h = +q.get('h'), center = q.get('center') || '';
+    if (!['basic', 'satellite', 'satellite_base', 'terrain'].includes(maptype) || !(level >= 1 && level <= 20) || !(w >= 16 && w <= 1024) || !(h >= 16 && h <= 1024) || !/^-?[\d.]+,-?[\d.]+$/.test(center))
+      return send(res, 400, { error: '잘못된 요청' });
+    const lang = ['ko', 'en', 'ja', 'zh'].includes(q.get('lang')) ? q.get('lang') : 'ko';
+    try {
+      const r = await fetch(`https://maps.apigw.ntruss.com/map-static/v2/raster?${qs({ maptype, level, w, h, center, scale: 2, format: maptype.startsWith('satellite') ? 'jpg' : 'png', lang })}`, {
+        headers: { 'X-NCP-APIGW-API-KEY-ID': K.naverId, 'X-NCP-APIGW-API-KEY': K.naverSecret }, signal: AbortSignal.timeout(15000),
+      });
+      const buf = Buffer.from(await r.arrayBuffer());
+      const ct = r.headers.get('content-type') || '';
+      if (!r.ok || !ct.startsWith('image/')) return send(res, 502, { error: `naver static ${r.status} ${buf.toString('utf8', 0, 160)}` });
+      res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400' });
+      return res.end(buf);
+    } catch (e) { return send(res, 502, { error: e.message }); }
+  }
   if (vt) {
     if (!K.vworld) return send(res, 503, { error: 'VWORLD_KEY 없음' });
     const ext = vt[1] === 'Satellite' ? 'jpeg' : 'png';

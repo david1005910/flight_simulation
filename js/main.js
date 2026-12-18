@@ -5,7 +5,8 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { Frame } from './geo.js';
 import { loadHeights } from './terrain.js';
 import { loadGround } from './ground.js';
-import { loadVector, BuildingLayer } from './vector.js';
+import { loadVector, BuildingLayer, buildingLabels, applyDetailedOutlines } from './vector.js';
+import { osmBuildingOutlines } from './data.js';
 import { AssetManager, ASSET_TYPES } from './assets.js';
 import { ChatPanel } from './chat.js';
 import { sunPosition, tzOffset, riseSet, PRESETS } from './sun.js';
@@ -17,8 +18,11 @@ import { exportPdf } from './pdf.js';
 import { t, applyI18n, initLang, setLang, getLang, LANGS } from './i18n.js';
 import { SubwayLines } from './subway.js';
 import { StreetView, loadNaver } from './streetview.js';
-import { subwayData, subwayArrivals } from './data.js';
-import { serverStatus, reverseGeocode, buildingRegister, osmBuildingTags, layerPois, busRoutesAt, busArrivals, wikiSummary, nearbyWiki, nearbyPhotos } from './data.js';
+import { Flight } from './flight.js';
+import { subwayData, subwayArrivals, busRouteInfo, busPositions } from './data.js';
+import { BusRoute, busColor, busTypeName, CONGESTION } from './busroute.js';
+import { nearbyBusStops, nearbyTour, nearbyStations } from './data.js';
+import { serverStatus, reverseGeocode, buildingRegister, osmBuildingTags, layerPois, busRoutesAt, busArrivals, wikiSummary, nearbyWiki, nearbyPhotos, tourPhotos } from './data.js';
 import { USAGE, USAGE_BY_ID, TOUR_CATS, STORE_CATS, MED_KINDS, PAINT_COLORS, paintColor, nearestPaint } from './categories.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +35,7 @@ initLang();
 const state = {
   lat: 37.56654, lon: 126.97796, size: 700,
   mapSource: 'open', ground: 'photo', labels: true, labelLang: 'local',
-  buildings: true, memos: true, marks: true, usage: false, tour: false, store: false, medical: false, bus: false,
+  buildings: true, bmode: '3d', memos: true, marks: true, usage: false, tour: false, store: false, medical: false, bus: false, subway: false,
   shadows: true, exag: 1, date: new Date().toISOString().slice(0, 10), minutes: 15 * 60,
   sunManual: false, sunEl: 45, sunAz: 180,
   placeName: '서울시청 일대', view2d: false,
@@ -50,6 +54,7 @@ function readHash() {
     if (k === 'c') { const c = v.split(',').map(Number); if (c.length === 6 && c.every(Number.isFinite)) pending.camera = c; }
     if (k === 'p') pending.paint = v.split(',').map((s) => s.split('.')).filter(([i, c]) => /^\d+$/.test(i) && c).map(([i, c]) => [+i, decodeURIComponent(c)]);
     if (k === 'g' && ['photo', 'dark', 'map'].includes(v)) state.ground = v;
+    if (k === 'b' && ['2d', '3d', 'off'].includes(v)) { state.bmode = v; state.buildings = v !== 'off'; }
     if (k === 't' && Number.isFinite(+v)) state.minutes = Math.min(Math.max(+v, 0), 1439);
     if (k === 'd' && /^\d{4}-\d\d-\d\d$/.test(v)) state.date = v;
     if (k === 'n') state.placeName = decodeURIComponent(v);
@@ -117,7 +122,8 @@ const overlay = new Overlay($('overlay'));
 const assets = new AssetManager(assetGroup);
 const route = new RouteTool(scene, renderer);
 const subwayLines = new SubwayLines(scene);
-const poiLayers = { tour: new PoiLayer(scene, 'tour'), store: new PoiLayer(scene, 'store'), med: new PoiLayer(scene, 'med'), bus: new PoiLayer(scene, 'bus') };
+const busRoute = new BusRoute(scene); // world는 다시 만들 때 비워지므로 scene에
+const poiLayers = { tour: new PoiLayer(scene, 'tour'), store: new PoiLayer(scene, 'store'), med: new PoiLayer(scene, 'med'), bus: new PoiLayer(scene, 'bus'), subway: new PoiLayer(scene, 'subway') };
 const memos = new Memos(overlay, { onContext: (m, e) => memoMenu(m, e), placeholder: () => t('loc.memo') });
 
 // 에셋 선택·이동
@@ -225,7 +231,7 @@ async function applyGround(signal) {
   const st = await serverStatus();
   const { canvas, credit, note } = await loadGround(frame, {
     ground: state.ground, labels: state.labels, lang: state.labelLang,
-    vworld: state.mapSource === 'vworld' && st.vworldTiles, maxTex: renderer.capabilities.maxTextureSize,
+    vworld: state.mapSource === 'vworld' && st.vworldTiles, naver: state.mapSource === 'naver' && st.naverMap, maxTex: renderer.capabilities.maxTextureSize,
   }, signal);
   // 내장 그래픽(공유 메모리)에서는 큰 텍스처 올리기가 조용히 실패해 지면이 검게 된다 → 최대 2048 px로 줄인다
   const MAXG = Math.min(2048, renderer.capabilities.maxTextureSize);
@@ -258,14 +264,23 @@ function updateCredits() {
   $('credits').textContent = parts.filter(Boolean).join(' · ');
 }
 
+let bLabels = null;
 function buildBuildings() {
+  const old = blayer;
   blayer?.dispose();
-  blayer = vec ? new BuildingLayer(vec.buildings, heightAt) : null;
+  bLabels?.dispose(); bLabels?.removeFromParent(); bLabels = null;
+  blayer = vec ? new BuildingLayer(vec.buildings, heightAt, { flat: state.bmode === '2d' }) : null;
   if (blayer?.mesh) { blayer.mesh.visible = state.buildings; world.add(blayer.mesh); }
+  if (blayer) updateSun();
   if (blayer) {
     blayer.usageOn = state.usage;
-    blayer.usageEnabled = new Set(USAGE.map((u) => u.id));
+    blayer.usageEnabled = old?.usageEnabled || new Set(USAGE.map((u) => u.id));
+    // 2D ↔ 3D 바꿀 때 칠한 색·선택을 그대로
+    if (old && old.list === blayer.list) { blayer.paint = old.paint; blayer.paintOrder = old.paintOrder; blayer.selected = old.selected; }
     blayer.recolorAll();
+    blayer.edgeMat?.resolution.set(viewport.clientWidth, viewport.clientHeight);
+    blayer.updateSelOutline();
+    if (state.bmode === '2d') { bLabels = buildingLabels(vec.buildings, getLang() === 'ko' ? 'ko' : 'en'); bLabels.visible = state.buildings; world.add(bLabels); }
   }
 }
 
@@ -296,7 +311,7 @@ async function generate({ keepCamera = false } = {}) {
   frame = new Frame(state.lat, state.lon, state.size);
   syncHash();
   $('where').textContent = `${state.placeName ? state.placeName + ' · ' : ''}${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · ${state.size} m`;
-  $('export').disabled = $('export-pdf').disabled = true;
+  $('export').disabled = $('export-pdf').disabled = $('export-png').disabled = $('export-jpg').disabled = true;
   closeLoc(); closePoi();
   try {
     setStatus(t('st.terrain'), true);
@@ -319,19 +334,33 @@ async function generate({ keepCamera = false } = {}) {
     vec = await vp;
     if (token !== buildToken) return;
     buildBuildings();
+    // 건물 원본 윤곽(OSM)으로 모양 다듬기 — 뒤에서 받아 오고, 오면 건물만 다시 만든다 (넓은 구역은 자료가 너무 커서 생략)
+    if (vec && state.size <= 1500) {
+      osmBuildingOutlines(frame, signal).then((outlines) => {
+        if (token !== buildToken) return;
+        const n = applyDetailedOutlines(vec, frame, outlines);
+        if (!n) return;
+        buildBuildings();
+        refreshPaintUI();
+        renderStats();
+        setStatus(`${$('status').textContent.replace(/ · 상세 윤곽.*$/, '')} · 상세 윤곽 ${n.toLocaleString()}동`);
+      }).catch((e) => { if (e.name !== 'AbortError') console.warn('상세 윤곽 실패', e); });
+    }
     assets.setFrame(frame, heightAt);
+    placeMyMarker();
+    if (busRouteActive) { busRoute.clear(); busRoute.setPath(busRouteActive.info.path, busRouteActive.color, frame, heightAt); pollBusPositions(); }
     memos.setFrame(frame, heightAt);
     route.setFrame(frame, heightAt);
     if (sv.isOpen) sv.place();
     applyPending();
     refreshPaintUI();
     if (state.usage) enableUsage(true);
-    for (const k of ['tour', 'store', 'med', 'bus']) if (layerOn(k)) enableLayer(k, true);
+    for (const k of ['tour', 'store', 'med', 'bus', 'subway']) if (layerOn(k)) enableLayer(k, true);
     const n = vec?.buildings.length ?? 0;
     const failNote = heights.failed ? ` · 지형 타일 ${heights.failed}/${heights.total} 실패(평지로 대체)` : '';
     setStatus((vec ? t('st.done', { n: n.toLocaleString() }) : '건물 데이터를 받지 못했습니다') + failNote);
     renderStats();
-    $('export').disabled = $('export-pdf').disabled = false;
+    $('export').disabled = $('export-pdf').disabled = $('export-png').disabled = $('export-jpg').disabled = false;
   } catch (e) {
     if (e.name === 'AbortError') return;
     console.error(e);
@@ -395,6 +424,7 @@ function updateSun() {
   scene.fog.near = s * 1.6; scene.fog.far = s * 7;
   renderer.shadowMap.enabled = state.shadows;
   sun.castShadow = state.shadows && !night;
+  blayer?.setNight(THREE.MathUtils.clamp((2 - el) / 8, 0, 1)); // 해가 지평선 근처부터 창에 불
   $('sun-out').textContent = `${fmtMin(state.minutes)} · ${el.toFixed(0)}° / ${az.toFixed(0)}°`;
   $('sun-time').value = state.minutes;
   $('sun-date').value = state.date;
@@ -473,11 +503,19 @@ function resize() {
   if (state.view2d) setOrthoFrustum((ortho.right - ortho.left) / 2);
   route.resize(w, h);
   subwayLines.resize(w, h);
+  blayer?.edgeMat?.resolution.set(w, h);
+  busRoute.resize(w, h);
   if (svEye) applyEyeOffset();
 }
 new ResizeObserver(resize).observe(viewport);
+const flightClock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
-  controls.update();
+  const fdt = flightClock.getDelta();
+  if (flight?.active) flight.update(fdt); else controls.update();
+  blayer?.tick(performance.now() / 1000);
+  busRoute.tick(fdt ?? 0.016);
+  updateCompass();
+  tickMyMarker();
   if (targetMarker.visible) {
     const d = state.view2d ? frame.size / ortho.zoom / 3 : camera.position.distanceTo(targetMarker.position);
     targetMarker.scale.setScalar(THREE.MathUtils.clamp(d / 250, 0.6, 6));
@@ -541,6 +579,7 @@ renderer.domElement.addEventListener('pointerup', async (e) => {
   const pressedGizmo = tcPressed;
   tcPressed = false;
   if (!downAt || pressedGizmo || e.button !== 0) return;
+  if (flight?.active) return;
   if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
   const hit = hitTest(e);
   if (!hit) return;
@@ -829,7 +868,8 @@ const LAYER_UI = {
   tour: { box: 'tour', opts: 'tour-options', note: 'tour-note', cats: TOUR_CATS, color: () => '#8FD9CC', icon: (c) => c.icon, stateKey: 'tour' },
   store: { box: 'store', opts: 'store-options', note: 'store-note', cats: STORE_CATS, color: (c) => c.color, icon: (c) => ({ food: '🍴', retail: '🛍️', service: '✂️', health: '💊', lodging: '🏨', realestate: '🏠', education: '📚', leisure: '🎭', other: '•' })[c.id], stateKey: 'store' },
   med: { box: 'medical', opts: 'medical-options', note: 'medical-note', cats: MED_KINDS, color: (c) => c.color, icon: (c) => c.icon, stateKey: 'medical' },
-  bus: { box: 'bus', opts: 'bus-options', note: 'bus-note', cats: [{ id: 'bus_stop', ko: '버스 정류장', en: 'Bus stop', color: '#9DBFF2', icon: '🚌' }, { id: 'bus_station', ko: '버스 터미널', en: 'Bus station', color: '#9DBFF2', icon: '🚏' }, { id: 'subway_station', ko: '지하철역', en: 'Subway station', color: '#B9A6F0', icon: '🚇' }, { id: 'rail_station', ko: '기차역', en: 'Rail station', color: '#A8D8C8', icon: '🚆' }, { id: 'subway_exit', ko: '지하철 출구', en: 'Subway exit', color: '#D9D2F7', icon: '🚪', off: true }, { id: 'subway_line', ko: '지하철 노선', en: 'Subway lines', color: '#B9A6F0', icon: '〰', virtual: true }], color: (c) => c.color, icon: (c) => c.icon, stateKey: 'bus' },
+  bus: { box: 'bus', opts: 'bus-options', note: 'bus-note', cats: [{ id: 'bus_stop', ko: '버스 정류장', en: 'Bus stop', color: '#9DBFF2', icon: '🚌' }, { id: 'bus_station', ko: '버스 터미널', en: 'Bus station', color: '#9DBFF2', icon: '🚏' }], color: (c) => c.color, icon: (c) => c.icon, stateKey: 'bus' },
+  subway: { box: 'subway', opts: 'subway-options', note: 'subway-note', cats: [{ id: 'subway_station', ko: '지하철역', en: 'Subway station', color: '#B9A6F0', icon: '🚇' }, { id: 'rail_station', ko: '기차역', en: 'Rail station', color: '#A8D8C8', icon: '🚆' }, { id: 'subway_exit', ko: '지하철 출구', en: 'Subway exit', color: '#D9D2F7', icon: '🚪', off: true }, { id: 'subway_line', ko: '노선', en: 'Lines', color: '#B9A6F0', icon: '〰', virtual: true }, { id: 'subway_name', ko: '역 이름', en: 'Station names', color: '#ffffff', icon: '가', virtual: true }], color: (c) => c.color, icon: (c) => c.icon, stateKey: 'subway' },
 };
 const SRC_NAME = { osm: 'OpenStreetMap', kto: '한국관광공사 TourAPI', sbiz: '소상공인시장진흥공단', hira: '건강보험심사평가원', seoulbus: '서울특별시 버스정보' };
 const GOV_HINT = { tour: '한국관광공사', store: '소상공인 상가정보', med: '심평원 병원·약국', bus: '서울 버스(실시간 도착)' };
@@ -842,7 +882,7 @@ async function enableLayer(kind, on) {
   $(ui.box).checked = on;
   const L = poiLayers[kind];
   L.setVisible(on);
-  if (kind === 'bus') subwayLines.setVisible(on && (!L.enabled || L.enabled.has('subway_line')));
+  if (kind === 'subway') { subwayLines.setVisible(on && (!L.enabled || L.enabled.has('subway_line'))); subwayLines.setLabelsVisible(on && (!L.enabled || L.enabled.has('subway_name'))); }
   if (ui.opts) $(ui.opts).hidden = !on;
   if (!on) { $(ui.note).textContent = ''; updateCredits(); return; }
   if (!vec) return;
@@ -850,10 +890,10 @@ async function enableLayer(kind, on) {
   const ac = (layerAborts[kind] = new AbortController());
   $(ui.note).textContent = t('loc.loading');
   try {
-    let { source, list, error } = await layerPois(kind, frame, vec.pois, ac.signal);
+    let { source, list, error } = kind === 'subway' ? { source: 'osm', list: [] } : await layerPois(kind, frame, vec.pois, ac.signal);
     if (ac.signal.aborted) return;
     let sub = null;
-    if (kind === 'bus') {
+    if (kind === 'subway') {
       try {
         if (subwayCache.frame !== frame || !subwayCache.data) {
           $(ui.note).textContent = '지하철 정보 불러오는 중…';
@@ -864,8 +904,9 @@ async function enableLayer(kind, on) {
       if (ac.signal.aborted) return;
       if (sub) {
         const local = [...sub.stations, ...sub.exits].map((p) => ({ ...p, ...frame.toLocal(p.lon, p.lat) })).filter((p) => frame.contains(p.x, p.z));
-        list = [...list.filter((p) => !/subway|rail/.test(p.layers.bus || '')), ...local];
+        list = local;
         subwayLines.set(sub.lines, frame, heightAt);
+        subwayLines.setLabels(sub.stations.filter((s) => frame.contains(frame.toLocal(s.lon, s.lat).x, frame.toLocal(s.lon, s.lat).z)), frame, heightAt);
       }
     }
     L.source = source;
@@ -878,7 +919,7 @@ async function enableLayer(kind, on) {
     if (ui.opts) {
       if (!L.enabled) L.enabled = new Set(ui.cats.filter((c) => !c.off).map((c) => c.id));
       L.setEnabled(L.enabled);
-      if (kind === 'bus') { counts.subway_line = sub?.lines.length || 0; subwayLines.setVisible(L.enabled.has('subway_line')); }
+      if (kind === 'subway') { counts.subway_line = sub?.lines.length || 0; counts.subway_name = sub?.stations.length || 0; subwayLines.setVisible(L.enabled.has('subway_line')); subwayLines.setLabelsVisible(L.enabled.has('subway_name')); }
       $(ui.opts).replaceChildren(...ui.cats.map((c) => {
         const l = document.createElement('label');
         l.className = 'lg' + (counts[c.id] ? '' : ' empty');
@@ -888,12 +929,14 @@ async function enableLayer(kind, on) {
           if (e.target.checked) L.enabled.add(c.id); else L.enabled.delete(c.id);
           L.setEnabled(L.enabled);
           if (c.id === 'subway_line') subwayLines.setVisible(e.target.checked);
+          if (c.id === 'subway_name') subwayLines.setLabelsVisible(e.target.checked);
         });
         return l;
       }));
     }
     const total = L.items.length;
-    $(ui.note).textContent = `${total.toLocaleString()}곳${sub ? ` (지하철·기차역 ${sub.stations.length} · 노선 ${sub.lines.length})` : ''} · 출처: ${SRC_NAME[source]}${sub && source !== 'osm' ? ' + OpenStreetMap(지하철)' : ''}${source === 'osm' ? ` (공공데이터 키를 넣으면 ${GOV_HINT[kind]} 자료로 바뀝니다)` : ''}${error ? ` · 공공데이터 오류: ${error}` : ''}`;
+    if (kind === 'subway') { $(ui.note).textContent = sub ? `역 ${sub.stations.length} · 출구 ${sub.exits.length} · 노선 ${sub.lines.length} · 출처: OpenStreetMap${serverHas('subwayLive') ? ' + 서울 실시간 지하철' : ''}` : `지하철 정보를 불러오지 못했습니다${error ? `: ${error}` : ''}`; updateCredits(); return; }
+    $(ui.note).textContent = `${total.toLocaleString()}곳 · 출처: ${SRC_NAME[source]}${source === 'osm' ? ` (공공데이터 키를 넣으면 ${GOV_HINT[kind]} 자료로 바뀝니다)` : ''}${error ? ` · 공공데이터 오류: ${error}` : ''}`;
     updateCredits();
   } catch (e) {
     if (e.name === 'AbortError') return;
@@ -999,6 +1042,86 @@ async function showPano(lat, lon) {
     el.textContent = '네이버 스트리트뷰를 열지 못했습니다(키·도메인 확인).';
   }
 }
+
+// ───────────────────────── 비행 모드 ─────────────────────────
+const flight = new Flight({
+  scene,
+  camera: persp,
+  hud: { root: $('fly-hud'), speed: $('fh-speed'), alt: $('fh-alt'), agl: $('fh-agl'), vs: $('fh-vs'), hdg: $('fh-hdg'), thr: $('fh-thr'), thrLabel: $('fh-thr-label'), view: $('fh-view'), warn: $('fh-warn'), msg: $('fh-msg'), help: $('fh-help'), att: $('fh-att') },
+  heightAt,
+  // 건물 옥상 높이(없으면 null) — 건물 표시를 껐으면 충돌도 없음
+  obstacleTop: (x, z) => {
+    if (!vec?.index || !blayer || state.bmode !== '3d') return null;
+    const i = vec.index.find(x, z);
+    return i == null ? null : blayer.list[i].top;
+  },
+  asl: (y) => (heights ? y / state.exag + heights.base : y),
+  frame: () => frame,
+  // 구역 끝: 비행기 앞쪽으로 새 구역을 만들고, 해발 고도를 그대로 옮긴다
+  onEdge: async (pos, dir) => {
+    const asl = heights ? pos.y / state.exag + heights.base : pos.y;
+    const plane = frame.toLonLat(pos.x, pos.z);
+    const ahead = frame.toLonLat(pos.x + dir.x * frame.half * 0.55, pos.z + dir.z * frame.half * 0.55);
+    state.lat = ahead.lat; state.lon = ahead.lon; state.placeName = '';
+    await generate({ keepCamera: true });
+    const p = frame.toLocal(plane.lon, plane.lat);
+    return { x: p.x, z: p.z, y: heights ? (asl - heights.base) * state.exag : pos.y };
+  },
+  onExit: (pos, dir) => {
+    document.body.classList.remove('flying');
+    $('fly-btn').setAttribute('aria-pressed', 'false');
+    // 끝난 자리를 내려다보는 시점으로
+    controls.enabled = true;
+    persp.up.set(0, 1, 0);
+    controls.target.set(pos.x, heightAt(pos.x, pos.z), pos.z);
+    camera.position.set(pos.x - dir.x * 260, controls.target.y + 220, pos.z - dir.z * 260);
+    controls.update();
+    setStatus('비행 모드를 끝냈습니다.');
+  },
+});
+// 비행 속도 조절 패널(− / + 버튼, 슬라이더, 속도 유지)
+flight.syncSpeedUi = () => {
+  const [lo, hi] = flight.speedRange, rng = $('fh-target-range');
+  rng.min = lo; rng.max = hi; rng.value = flight.targetKmh;
+  $('fh-target').textContent = flight.targetKmh;
+  $('fh-hold').checked = flight.kind === 'plane' && flight.hold;
+  $('fh-hold-row').hidden = flight.kind !== 'plane';
+};
+$('fh-slower').addEventListener('click', (e) => { flight.setTarget(flight.targetKmh - 10, true); e.currentTarget.blur(); });
+$('fh-faster').addEventListener('click', (e) => { flight.setTarget(flight.targetKmh + 10, true); e.currentTarget.blur(); });
+$('fh-target-range').addEventListener('input', (e) => { flight.setTarget(+e.target.value, true); });
+$('fh-target-range').addEventListener('change', (e) => e.target.blur());
+$('fh-hold').addEventListener('change', (e) => { flight.setHold(e.target.checked); e.target.blur(); });
+async function startFlight(kind) {
+  $('fly-start').hidden = true;
+  if (state.view2d) setView2D(false);
+  closeLoc(); closePoi(); if (sv.isOpen) closeStreetView();
+  // 지금 보고 있는 곳(화면 가운데) 위에서 출발
+  const c = controls.target.clone();
+  const ll = frame.contains(c.x, c.z) ? frame.toLonLat(c.x, c.z) : { lat: state.lat, lon: state.lon };
+  if ($('fly-size').checked && state.size < 2000) {
+    state.size = 2000; $('radius').value = 2000; $('radius-out').textContent = '2000 m';
+    state.lat = ll.lat; state.lon = ll.lon;
+    setStatus('비행용 넓은 구역을 만드는 중…', true);
+    await generate({ keepCamera: true });
+  }
+  const p = frame.toLocal(ll.lon, ll.lat);
+  const back = camera.position.clone().sub(controls.target); // 지금 화면이 보는 방향으로 출발
+  const compass = Math.atan2(-back.x, back.z);
+  controls.enabled = false;
+  document.body.classList.add('flying');
+  $('fly-btn').setAttribute('aria-pressed', 'true');
+  const at = new THREE.Vector3(p.x, 0, p.z); at.heading = compass;
+  flight.start(kind, at);
+  setStatus(kind === 'plane' ? '경비행기 비행 중 — Esc로 끝내기' : '드론 비행 중 — Esc로 끝내기');
+  renderer.domElement.focus?.();
+}
+$('fly-btn').addEventListener('click', () => {
+  if (flight.active) { flight.stop(); return; }
+  $('fly-start').hidden = !$('fly-start').hidden;
+});
+$('fly-start-close').addEventListener('click', () => { $('fly-start').hidden = true; });
+$('fly-start').querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => startFlight(b.dataset.kind)));
 
 // ───────────────────────── 거리뷰(큰 창) ─────────────────────────
 const sv = new StreetView({
@@ -1129,15 +1252,11 @@ async function openPoi(p) {
   body.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => { route.set(b.dataset.r, { lat: p.lat, lon: p.lon }); updateRouteLabels(b.dataset.r); openRoute(); runRoute(); }));
   if (!p.address) reverseGeocode(p.lat, p.lon).then((a) => { if (token === poiToken) { p.address = a.road || a.parcel || ''; body.querySelector('dl').innerHTML = dl(rows.map(([k, v]) => [k, k === t('loc.address') ? esc(p.address || '주소 정보 없음') : v])); } }).catch(() => {});
   const more = body.querySelector('#poi-more');
-  if (p.layers?.bus === 'subway_station' || p.layers?.bus === 'rail_station' || p.layers?.bus === 'subway_exit') {
+  if (p.layers?.subway) {
     showSubwayCard(p, more, () => token === poiToken);
   } else if (p.layers?.bus) {
     if (p.ars && serverHas('bus')) {
-      more.innerHTML = `<h4>실시간 도착 <small class="muted">정류소 ${esc(p.ars)}</small></h4><p class="muted">${esc(t('loc.loading'))}</p>`;
-      busArrivals(p.ars).then((list) => {
-        if (token !== poiToken) return;
-        more.innerHTML = `<h4>실시간 도착 <small class="muted">정류소 ${esc(p.ars)}</small></h4><ul class="fac">${list.map((a) => `<li><b>${esc(a.route)}</b> ${esc(a.msg1)} <small class="muted">${esc(a.msg2)}</small></li>`).join('') || '<li class="muted">도착 정보 없음</li>'}</ul>`;
-      }).catch((e) => { more.innerHTML = `<p class="muted">도착 정보를 가져오지 못했습니다: ${esc(e.message)}</p>`; });
+      showBusCard(p, more, () => token === poiToken);
     } else {
       more.innerHTML = `<h4>지나는 노선</h4><p class="muted">${esc(t('loc.loading'))}</p>`;
       busRoutesAt(p.lat, p.lon).then((list) => {
@@ -1156,6 +1275,102 @@ async function openPoi(p) {
   }
 }
 
+// ── 나침반: 화면 위쪽이 가리키는 방위만큼 돌고, 내려다보는 각도만큼 눕는다 ──
+const _cdir = new THREE.Vector3();
+let compassLast = '';
+function updateCompass() {
+  const cam = flight?.active ? flight.camera ?? persp : persp;
+  cam.getWorldDirection(_cdir);
+  let fwd = _cdir.clone();
+  if (Math.hypot(fwd.x, fwd.z) < 0.05) fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).add(new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)); // 바로 위에서 볼 때는 화면 위쪽
+  const hdg = (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
+  const tilt = THREE.MathUtils.clamp(90 - THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(-_cdir.y, -1, 1))), 0, 90);
+  const key = `${hdg.toFixed(1)}|${tilt.toFixed(0)}`;
+  if (key === compassLast) return;
+  compassLast = key;
+  $('compass-dial').style.transform = `rotateX(${(90 - Math.max(tilt, 25)) * 0.55}deg) rotate(${-hdg}deg)`;
+  $('compass-deg').textContent = `${Math.round(hdg) % 360}° ${['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(hdg / 45) % 8]}`;
+}
+$('compass').addEventListener('click', () => {
+  if (flight?.active) return;
+  // 카메라를 과녁 둘레로 돌려 북쪽이 화면 위로 오게 (0.6초)
+  const off = persp.position.clone().sub(controls.target), sph = new THREE.Spherical().setFromVector3(off);
+  const from = sph.theta, to = Math.abs(from) < 1e-3 ? 0 : 0, t0 = performance.now();
+  const d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const step = () => { const k = Math.min(1, (performance.now() - t0) / 600), e = k * k * (3 - 2 * k); sph.theta = from + d * e; persp.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph)); persp.lookAt(controls.target); if (k < 1) requestAnimationFrame(step); };
+  step();
+});
+
+// ── 버스: 실시간 도착 + 노선 운행 정보(노선 선·실시간 버스 위치) ──
+let busRouteActive = null, busPosTimer = 0;
+function showBusCard(p, more, alive) {
+  let timer = 0;
+  const load = async () => {
+    clearTimeout(timer);
+    if (!alive() || !more.isConnected) return;
+    const head = `<h4>실시간 도착 <small class="muted">정류소 ${esc(p.ars)}</small> <button type="button" class="icon small" data-bus-refresh title="새로고침">⟳</button></h4>`;
+    if (!more.querySelector('.bus-arr')) more.innerHTML = head + `<p class="muted">${esc(t('loc.loading'))}</p>`;
+    try {
+      const list = await busArrivals(p.ars);
+      if (!alive()) return;
+      const soon = (a) => a.sec1 ?? (/곧 도착/.test(a.msg1) ? 0 : 1e9);
+      list.sort((a, b) => soon(a) - soon(b));
+      const badge = (low, cong, last) => [low ? '<span class="bb low" title="저상버스">♿</span>' : '', CONGESTION[cong] ? `<span class="bb" style="background:${CONGESTION[cong][1]}">${CONGESTION[cong][0]}</span>` : '', last ? '<span class="bb last">막차</span>' : ''].join('');
+      more.innerHTML = head + `<ul class="bus-arr">${list.map((a, i) => `<li>
+        <div class="ba-top"><span class="chip bus" style="background:${busColor(a.type)}" title="${esc(busTypeName(a.type))}">${esc(a.route)}</span><small class="muted">${a.dir ? esc(a.dir) + ' 방면' : ''}</small>
+        <button type="button" class="link small" data-bus-route="${i}">운행 정보 ›</button></div>
+        <div><b>${esc(a.msg1 || '')}</b> ${badge(a.low1, a.cong1, a.last1)}</div>
+        ${a.msg2 && !/운행종료|출발대기/.test(a.msg1) ? `<div class="muted small">다음 버스: ${esc(a.msg2)} ${badge(a.low2, a.cong2)}</div>` : ''}
+        ${a.next ? `<div class="muted small">다음 정류장: ${esc(a.next)}</div>` : ''}</li>`).join('') || '<li class="muted">도착 정보 없음</li>'}</ul>
+        <p class="muted small">30초마다 새로 고침 · 자료: 서울특별시 버스정보</p><div id="bus-route-info"></div>`;
+      more.querySelector('[data-bus-refresh]').onclick = load;
+      more.querySelectorAll('[data-bus-route]').forEach((b) => b.addEventListener('click', () => openBusRoute(list[+b.dataset.busRoute], more.querySelector('#bus-route-info'))));
+      if (busRouteActive) { const box = more.querySelector('#bus-route-info'); if (box && busRouteActive.html) box.innerHTML = busRouteActive.html, bindBusRouteBox(box); }
+    } catch (e) { more.innerHTML = head + `<p class="muted">도착 정보를 가져오지 못했습니다: ${esc(e.message)}</p>`; more.querySelector('[data-bus-refresh]').onclick = load; }
+    timer = setTimeout(load, 30000);
+  };
+  load();
+}
+async function openBusRoute(a, box) {
+  if (!a?.routeId) return;
+  stopBusRoute();
+  box.innerHTML = `<p class="muted">${esc(a.route)}번 운행 정보 불러오는 중…</p>`;
+  try {
+    const info = await busRouteInfo(a.routeId);
+    const color = busColor(info.type);
+    busRoute.setPath(info.path, color, frame, heightAt);
+    busRouteActive = { id: a.routeId, info, color };
+    const html = `<div class="bus-route" style="border-color:${color}">
+      <div class="ba-top"><span class="chip bus" style="background:${color}">${esc(info.name)}</span><b>${esc(busTypeName(info.type))}버스</b><span class="sp"></span><button type="button" class="link small" data-bus-clear>노선 지우기 ✕</button></div>
+      <dl><dt>운행 구간</dt><dd>${esc(info.from)} ↔ ${esc(info.to)}</dd>
+      <dt>첫차 · 막차</dt><dd>${esc(info.first || a.first || '-')} · ${esc(info.last || a.lastTm || '-')}</dd>
+      <dt>배차 간격</dt><dd>${info.term || a.term ? `약 ${info.term || a.term}분` : '-'}</dd>
+      ${info.length ? `<dt>노선 길이</dt><dd>${info.length.toLocaleString()} km</dd>` : ''}
+      ${info.corp ? `<dt>운수사</dt><dd>${esc(info.corp)}</dd>` : ''}
+      <dt>운행 중</dt><dd id="bus-live">…</dd></dl>
+      <p class="muted small">지도에 노선과 실시간 버스 위치를 표시합니다 (15초마다 갱신).</p></div>`;
+    busRouteActive.html = html;
+    box.innerHTML = html;
+    bindBusRouteBox(box);
+    pollBusPositions();
+  } catch (e) { box.innerHTML = `<p class="muted">운행 정보를 가져오지 못했습니다: ${esc(e.message)}</p>`; }
+}
+function bindBusRouteBox(box) { box.querySelector('[data-bus-clear]')?.addEventListener('click', () => { stopBusRoute(); box.innerHTML = ''; }); }
+async function pollBusPositions() {
+  clearTimeout(busPosTimer);
+  const cur = busRouteActive;
+  if (!cur) return;
+  try {
+    const list = await busPositions(cur.id);
+    if (cur !== busRouteActive) return;
+    const shown = busRoute.setBuses(list.map((b) => ({ ...b, color: cur.color })), frame, heightAt, (b) => `${cur.info.name}${b.low ? ' ♿' : ''}`);
+    const el = $('bus-live');
+    if (el) el.textContent = `${list.length}대 (이 지도 영역 안 ${shown}대)`;
+  } catch (e) { const el = $('bus-live'); if (el) el.textContent = '위치 정보를 가져오지 못함'; }
+  busPosTimer = setTimeout(pollBusPositions, 15000);
+}
+function stopBusRoute() { clearTimeout(busPosTimer); busRouteActive = null; busRoute.clear(); }
+
 function nearestStation(p) {
   const st = subwayCache.data?.stations || [];
   let best = null, bd = Infinity;
@@ -1163,7 +1378,7 @@ function nearestStation(p) {
   return bd < 600 ? best : null;
 }
 function showSubwayCard(p, more, alive) {
-  const st = p.layers.bus === 'subway_exit' ? nearestStation(p) : p;
+  const st = p.layers.subway === 'subway_exit' ? nearestStation(p) : p;
   if (!st) { more.innerHTML = '<p class="muted">가까운 역 정보가 없습니다.</p>'; return; }
   const chips = (st.lines || []).map((l) => `<span class="chip line" style="background:${esc(l.color)};border-color:${esc(l.color)};color:#fff">${esc(l.label)}</span>`).join('');
   const head = `${p !== st ? `<p class="small">${esc(st.name)} 출입구</p>` : ''}${chips ? `<div class="chips">${chips}</div>` : ''}`;
@@ -1251,13 +1466,147 @@ function goTo(lat, lon, name) {
   state.lat = lat; state.lon = lon; state.placeName = name || '';
   return generate();
 }
+// ── 위치기반 서비스: 내 위치 표시·추적 + 내 주변 정보 ──
+const myLoc = { on: false, watch: null, lat: null, lon: null, acc: null, heading: null, lastNear: null };
+const myMarker = (() => {
+  const g = new THREE.Group(); g.name = 'my-location'; g.visible = false;
+  const mk = (geo, color, opacity, order) => { const o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, side: THREE.DoubleSide })); o.rotation.x = -Math.PI / 2; o.renderOrder = order; o.raycast = () => {}; g.add(o); return o; };
+  g.userData.acc = mk(new THREE.CircleGeometry(1, 48), '#2B7BD6', 0.14, 32);
+  g.userData.pulse = mk(new THREE.RingGeometry(0.8, 1, 48), '#2B7BD6', 0.5, 33);
+  g.userData.edge = mk(new THREE.CircleGeometry(7.5, 32), '#ffffff', 1, 34);
+  g.userData.dot = mk(new THREE.CircleGeometry(5.5, 32), '#2B7BD6', 1, 35);
+  // 바라보는 방향 부채꼴
+  const cone = mk(new THREE.CircleGeometry(26, 24, Math.PI / 2 - 0.45, 0.9), '#2B7BD6', 0.35, 31);
+  g.userData.cone = cone; cone.visible = false;
+  // 멀리서도 보이는 핀
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = '#2B7BD6'; x.strokeStyle = '#fff'; x.lineWidth = 6; x.beginPath(); x.arc(32, 32, 20, 0, Math.PI * 2); x.fill(); x.stroke();
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), sizeAttenuation: false, depthTest: false }));
+  sp.scale.set(0.028, 0.028, 1); sp.renderOrder = 36; sp.raycast = () => {}; g.add(sp);
+  scene.add(g);
+  return g;
+})();
+function placeMyMarker() {
+  if (myLoc.lat == null || !frame) { myMarker.visible = false; return; }
+  const p = frame.toLocal(myLoc.lon, myLoc.lat);
+  myMarker.visible = frame.contains(p.x, p.z);
+  myMarker.position.set(p.x, heightAt(p.x, p.z) + 1.2, p.z);
+  const a = Math.max(8, Math.min(myLoc.acc || 20, 2000));
+  myMarker.userData.acc.scale.setScalar(a);
+  myMarker.userData.cone.visible = myLoc.heading != null;
+  if (myLoc.heading != null) myMarker.userData.cone.rotation.z = -THREE.MathUtils.degToRad(myLoc.heading);
+}
+function tickMyMarker() {
+  if (!myMarker.visible) return;
+  const k = (performance.now() % 2000) / 2000, s = Math.max(10, Math.min(myLoc.acc || 20, 80));
+  myMarker.userData.pulse.scale.setScalar(6 + k * s);
+  myMarker.userData.pulse.material.opacity = 0.55 * (1 - k);
+}
+const distM = (a, b, c, d) => { const R = 6371000, x = THREE.MathUtils.degToRad(d - b) * Math.cos(THREE.MathUtils.degToRad((a + c) / 2)), y = THREE.MathUtils.degToRad(c - a); return Math.round(R * Math.hypot(x, y)); };
+const fmtDist = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
+function onMyPosition(pos) {
+  const { latitude: lat, longitude: lon, accuracy, heading } = pos.coords;
+  const first = myLoc.lat == null;
+  Object.assign(myLoc, { lat, lon, acc: accuracy });
+  if (Number.isFinite(heading)) myLoc.heading = heading;
+  placeMyMarker();
+  if (!myLoc.on) return;
+  // 따라가기: 영역 밖으로 거의 나가면 그 자리로 지도를 다시 만든다, 안이면 화면 가운데만 옮긴다
+  if ($('near-follow').checked && frame && !first) {
+    const p = frame.toLocal(lon, lat);
+    if (Math.abs(p.x) > frame.half * 0.75 || Math.abs(p.z) > frame.half * 0.75) goTo(lat, lon, '내 위치');
+    else { const d = new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z).sub(controls.target); controls.target.add(d); persp.position.add(d); }
+  }
+  // 100 m 넘게 움직이면 주변 정보 새로
+  if (!myLoc.lastNear || distM(myLoc.lastNear.lat, myLoc.lastNear.lon, lat, lon) > 100) renderNear();
+}
+function onDeviceOrientation(e) {
+  const h = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+  if (h != null) { myLoc.heading = h; placeMyMarker(); }
+}
+async function startMyLocation(initial) {
+  if (!navigator.geolocation) { setStatus('이 브라우저는 위치 서비스를 지원하지 않습니다.'); return; }
+  myLoc.on = true;
+  $('near-btn').setAttribute('aria-pressed', 'true');
+  $('near-panel').hidden = false;
+  $('near-body').innerHTML = '<p class="muted">내 위치를 찾는 중… (브라우저가 위치 권한을 물으면 "허용"을 눌러 주세요)</p>';
+  if (initial) onMyPosition(initial);
+  if (myLoc.watch == null) myLoc.watch = navigator.geolocation.watchPosition(onMyPosition, (e) => {
+    if (e.code === 1) { $('near-body').innerHTML = '<p class="muted">위치 사용이 막혀 있습니다. 주소창 왼쪽의 사이트 설정에서 위치를 "허용"으로 바꾼 뒤 다시 눌러 주세요.</p>'; stopMyLocation(true); }
+    else if (myLoc.lat == null) $('near-body').innerHTML = `<p class="muted">위치를 가져오지 못했습니다 (${esc(e.message)}). 잠시 뒤 다시 시도해 주세요.</p>`;
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  addEventListener('deviceorientationabsolute', onDeviceOrientation);
+  addEventListener('deviceorientation', onDeviceOrientation);
+  if (myLoc.lat != null && !initial) { const p = frame?.toLocal(myLoc.lon, myLoc.lat); if (!p || !frame.contains(p.x, p.z)) await goTo(myLoc.lat, myLoc.lon, '내 위치'); renderNear(); }
+}
+function stopMyLocation(keepPanel) {
+  myLoc.on = false;
+  if (myLoc.watch != null) navigator.geolocation.clearWatch(myLoc.watch);
+  myLoc.watch = null;
+  removeEventListener('deviceorientationabsolute', onDeviceOrientation);
+  removeEventListener('deviceorientation', onDeviceOrientation);
+  $('near-btn').setAttribute('aria-pressed', 'false');
+  if (!keepPanel) $('near-panel').hidden = true;
+}
+let nearToken = 0;
+async function renderNear() {
+  if (myLoc.lat == null) return;
+  const tok = ++nearToken, alive = () => tok === nearToken && !$('near-panel').hidden;
+  const { lat, lon } = myLoc;
+  myLoc.lastNear = { lat, lon };
+  const body = $('near-body');
+  body.innerHTML = `<div id="near-addr"><b>현재 위치</b> <small class="muted">${lat.toFixed(5)}, ${lon.toFixed(5)} · 정확도 ±${Math.round(myLoc.acc || 0)} m</small><div class="muted small" id="near-road">주소 찾는 중…</div></div>
+    <h4>🚏 가까운 버스 정류장</h4><ul class="near-list" id="near-bus"><li class="muted small">${esc(t('loc.loading'))}</li></ul>
+    <h4>🚇 가까운 지하철역</h4><ul class="near-list" id="near-sub"><li class="muted small">${esc(t('loc.loading'))}</li></ul>
+    <h4>🏛 주변 관광지</h4><ul class="near-list" id="near-tour"><li class="muted small">${esc(t('loc.loading'))}</li></ul>`;
+  reverseGeocode(lat, lon).then((a) => { if (alive()) $('near-road').textContent = a.road || a.parcel || a.name || '주소 정보 없음'; }).catch(() => { if (alive()) $('near-road').textContent = ''; });
+  const rowList = (el, items, render, open) => {
+    if (!items.length) { el.innerHTML = '<li class="muted small">가까운 곳이 없습니다.</li>'; return; }
+    el.innerHTML = items.map((x, i) => `<li><button type="button" class="row-btn" data-i="${i}">${render(x)}</button><div class="near-more" hidden></div></li>`).join('');
+    el.querySelectorAll('.row-btn').forEach((b) => b.addEventListener('click', () => {
+      const box = b.nextElementSibling, opened = !box.hidden;
+      el.querySelectorAll('.near-more').forEach((x) => { x.hidden = true; x.innerHTML = ''; });
+      if (!opened) { box.hidden = false; open(items[+b.dataset.i], box, () => alive() && !box.hidden); }
+    }));
+  };
+  // 버스 정류장 (실시간 도착)
+  if (serverHas('bus')) nearbyBusStops(lat, lon, 400).then((list) => {
+    if (!alive()) return;
+    const items = list.map((s) => ({ ...s, d: distM(lat, lon, s.lat, s.lon) })).sort((a, b) => a.d - b.d).slice(0, 5);
+    rowList($('near-bus'), items, (s) => `<b>${esc(s.name)}</b> <small class="muted">${esc(s.ars)}</small><span class="d">${fmtDist(s.d)}</span>`, (s, box, al) => showBusCard(s, box, al));
+  }).catch((e) => { if (alive()) $('near-bus').innerHTML = `<li class="muted small">정류장 정보를 가져오지 못했습니다: ${esc(e.message)}</li>`; });
+  else $('near-bus').innerHTML = '<li class="muted small">서울 버스 공공데이터 키(SEOUL_BUS_KEY)가 있으면 표시됩니다.</li>';
+  // 지하철역 (실시간 도착)
+  nearbyStations(lat, lon, 1200).then((list) => {
+    if (!alive()) return;
+    const items = list.map((s) => ({ ...s, d: distM(lat, lon, s.lat, s.lon) })).sort((a, b) => a.d - b.d).slice(0, 3);
+    rowList($('near-sub'), items, (s) => `<b>${esc(s.name)}</b><span class="d">${fmtDist(s.d)} · 걸어서 ${Math.max(1, Math.round(s.d / 70))}분</span>`, (s, box, al) => showSubwayCard(s, box, al));
+  }).catch((e) => { if (alive()) $('near-sub').innerHTML = `<li class="muted small">지하철역 정보를 가져오지 못했습니다: ${esc(e.message)}</li>`; });
+  // 관광지
+  if (serverHas('tour')) nearbyTour(lat, lon, 1500).then((list) => {
+    if (!alive()) return;
+    const items = list.map((s) => ({ ...s, d: distM(lat, lon, s.lat, s.lon) })).sort((a, b) => a.d - b.d).slice(0, 6);
+    rowList($('near-tour'), items, (s) => `<b>${esc(s.name)}</b><span class="d">${fmtDist(s.d)}</span>`, (s, box) => {
+      box.innerHTML = `${s.image ? `<img class="poi-img" src="${esc(s.image)}" alt="">` : ''}<p class="small">${esc(s.address || '')}${s.tel ? ` · ${esc(s.tel)}` : ''}</p><div class="btns small"><button type="button" data-go>지도에서 보기</button><button type="button" data-route>여기까지 길찾기</button></div>`;
+      box.querySelector('[data-go]').onclick = () => goTo(s.lat, s.lon, s.name);
+      box.querySelector('[data-route]').onclick = () => { route.set('start', { lat, lon }); route.set('goal', { lat: s.lat, lon: s.lon }); updateRouteLabels('start'); updateRouteLabels('goal'); openRoute(); runRoute(); };
+    });
+  }).catch((e) => { if (alive()) $('near-tour').innerHTML = `<li class="muted small">관광지 정보를 가져오지 못했습니다: ${esc(e.message)}</li>`; });
+  else $('near-tour').innerHTML = '<li class="muted small">공공데이터 키(DATA_GO_KR_KEY)가 있으면 표시됩니다.</li>';
+}
+$('near-btn').addEventListener('click', () => (myLoc.on ? stopMyLocation() : startMyLocation()));
+$('near-close').addEventListener('click', () => stopMyLocation());
+$('near-refresh').addEventListener('click', () => renderNear());
+
 const getPosition = (opts) => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, opts));
 async function locateMe() {
   setStatus('현재 위치를 찾는 중…', true);
   if (navigator.geolocation) {
     try {
       const p = await getPosition({ enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
-      return goTo(p.coords.latitude, p.coords.longitude, '내 위치');
+      await goTo(p.coords.latitude, p.coords.longitude, '내 위치');
+      startMyLocation(p);
+      return;
     } catch (e) {
       if (e.code === 1) { setStatus('위치 사용이 막혀 있습니다. 브라우저 주소창의 사이트 설정에서 위치를 허용해 주세요.'); return; }
     }
@@ -1306,35 +1655,67 @@ function download(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+/** 지금 화면(3D + 번호표·메모)을 캔버스로 */
+function captureMap() {
+  renderer.render(scene, camera);
+  // 화면 위 번호표·메모를 지도 그림에 함께 그린다
+  const map = document.createElement('canvas');
+  map.width = renderer.domElement.width; map.height = renderer.domElement.height;
+  const g = map.getContext('2d');
+  g.drawImage(renderer.domElement, 0, 0);
+  const sx = map.width / viewport.clientWidth;
+  for (const it of overlay.items) {
+    if (it.hidden || it.el.style.display === 'none') continue;
+    const m = it.el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\)/);
+    if (!m) continue;
+    const x = +m[1] * sx, y = +m[2] * sx;
+    if (it.markNo) {
+      g.fillStyle = it.el.style.getPropertyValue('--c'); g.beginPath(); g.arc(x, y - 14 * sx, 12 * sx, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#000'; g.font = `bold ${13 * sx}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(it.el.textContent, x, y - 14 * sx);
+    } else if (it.memoId) {
+      const txt = it.el.textContent.trim();
+      if (!txt) continue;
+      g.font = `${13 * sx}px sans-serif`;
+      const w = g.measureText(txt).width + 14 * sx;
+      g.fillStyle = it.el.style.getPropertyValue('--mc') || '#FFF1A6';
+      g.fillRect(x - w / 2, y - 44 * sx, w, 24 * sx);
+      g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y - 32 * sx);
+    }
+  }
+  return map;
+}
+/** 이미지로 저장: PNG(무손실) 또는 JPEG(작은 파일). 아래에 출처 띠를 붙인다 */
+async function saveImage(type) {
+  setStatus(`${type.toUpperCase()} 이미지를 만드는 중…`, true);
+  try {
+    selectAsset(null);
+    const map = captureMap();
+    const out = document.createElement('canvas'), band = Math.round(28 * (map.width / viewport.clientWidth));
+    out.width = map.width; out.height = map.height + band;
+    const g = out.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, out.width, out.height);
+    g.drawImage(map, 0, 0);
+    g.fillStyle = '#f4f4f2'; g.fillRect(0, map.height, out.width, band);
+    g.fillStyle = '#555'; g.font = `${Math.round(band * 0.42)}px sans-serif`; g.textBaseline = 'middle';
+    const title = `${state.placeName || `${state.lat.toFixed(5)}, ${state.lon.toFixed(5)}`} · ${new Date().toLocaleString(getLang())}`;
+    g.fillText(title, band * 0.4, map.height + band / 2);
+    g.textAlign = 'right'; g.fillText($('credits').textContent.slice(0, 160), out.width - band * 0.4, map.height + band / 2);
+    const mime = type === 'png' ? 'image/png' : 'image/jpeg';
+    const blob = await new Promise((res) => out.toBlob(res, mime, 0.92));
+    if (!blob) throw new Error('이미지를 만들지 못했습니다');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `map3d_${state.lat.toFixed(4)}_${state.lon.toFixed(4)}.${type === 'png' ? 'png' : 'jpg'}`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setStatus(`${type.toUpperCase()} 이미지를 저장했습니다 (${out.width}×${out.height}, ${(blob.size / 1024 / 1024).toFixed(1)} MB).`);
+  } catch (e) { console.error(e); setStatus(`이미지 저장 실패: ${e.message}`); }
+}
 async function savePdf() {
   setStatus('PDF를 만드는 중…', true);
   try {
     selectAsset(null);
-    renderer.render(scene, camera);
-    // 화면 위 번호표·메모를 지도 그림에 함께 그린다
-    const map = document.createElement('canvas');
-    map.width = renderer.domElement.width; map.height = renderer.domElement.height;
-    const g = map.getContext('2d');
-    g.drawImage(renderer.domElement, 0, 0);
-    const sx = map.width / viewport.clientWidth;
-    for (const it of overlay.items) {
-      if (it.hidden || it.el.style.display === 'none') continue;
-      const m = it.el.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\)/);
-      if (!m) continue;
-      const x = +m[1] * sx, y = +m[2] * sx;
-      if (it.markNo) {
-        g.fillStyle = it.el.style.getPropertyValue('--c'); g.beginPath(); g.arc(x, y - 14 * sx, 12 * sx, 0, Math.PI * 2); g.fill();
-        g.fillStyle = '#000'; g.font = `bold ${13 * sx}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(it.el.textContent, x, y - 14 * sx);
-      } else if (it.memoId) {
-        const txt = it.el.textContent.trim();
-        if (!txt) continue;
-        g.font = `${13 * sx}px sans-serif`;
-        const w = g.measureText(txt).width + 14 * sx;
-        g.fillStyle = it.el.style.getPropertyValue('--mc') || '#FFF1A6';
-        g.fillRect(x - w / 2, y - 44 * sx, w, 24 * sx);
-        g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y - 32 * sx);
-      }
-    }
+    const map = captureMap();
     const nums = blayer ? blayer.numbers() : [];
     const legends = [];
     if (state.usage && vec) {
@@ -1345,7 +1726,7 @@ async function savePdf() {
     for (const [k, ui] of Object.entries(LAYER_UI)) {
       if (!layerOn(k) || !poiLayers[k].items.length) continue;
       const c = poiLayers[k].counts();
-      legends.push({ title: { tour: '관광 정보', store: '상가 정보', med: '의료 정보', bus: '교통 정보' }[k], items: ui.cats.filter((x) => c[x.id]).map((x) => ({ color: ui.color(x), icon: ui.icon(x), label: lname(x), count: c[x.id] })) });
+      legends.push({ title: { tour: '관광 정보', store: '상가 정보', med: '의료 정보', bus: '교통 정보', subway: '지하철' }[k], items: ui.cats.filter((x) => c[x.id]).map((x) => ({ color: ui.color(x), icon: ui.icon(x), label: lname(x), count: c[x.id] })) });
     }
     const { az, el } = sunPosition(sunTimeMs(), state.lat, state.lon);
     const info = [
@@ -1377,12 +1758,15 @@ function shareUrl() {
   const c = [...camera.position.toArray(), ...controls.target.toArray()].map((v) => v.toFixed(1));
   parts.push(`c=${c.join(',')}`);
   if (blayer?.paint.size) parts.push(`p=${[...blayer.paint].map(([i, col]) => `${i}.${encodeURIComponent(col)}`).join(',')}`);
+  if (state.bmode !== '3d') parts.push(`b=${state.bmode}`);
   parts.push(`g=${state.ground}`, `t=${state.minutes}`, `d=${state.date}`);
   if (state.placeName) parts.push(`n=${encodeURIComponent(state.placeName)}`);
   return `${location.origin}${location.pathname}${location.search}#${parts.join('&')}`;
 }
 $('export').addEventListener('click', () => exportGLB().catch((e) => setStatus(`저장 실패: ${e.message}`)));
 $('export-pdf').addEventListener('click', savePdf);
+$('export-png').addEventListener('click', () => saveImage('png'));
+$('export-jpg').addEventListener('click', () => saveImage('jpeg'));
 $('share').addEventListener('click', async () => {
   const url = shareUrl();
   try { await navigator.clipboard.writeText(url); setStatus(t('share.done')); } catch { prompt('', url); }
@@ -1404,7 +1788,33 @@ $('ground').addEventListener('change', () => { state.ground = $('ground').value;
 $('labels').addEventListener('change', () => { state.labels = $('labels').checked; $('label-lang').disabled = !state.labels; rerenderGround(); });
 $('label-lang').addEventListener('change', () => { state.labelLang = $('label-lang').value; rerenderGround(); });
 $('map-source').addEventListener('change', () => { state.mapSource = $('map-source').value; rerenderGround(); });
-$('buildings').addEventListener('change', () => { state.buildings = $('buildings').checked; if (blayer?.mesh) blayer.mesh.visible = state.buildings; });
+/** 건물 표시: '3d' 입체 · '2d' 지도책처럼 납작한 윤곽 · 'off' */
+let groundBefore2d = null;
+function setBuildingMode(mode, quiet) {
+  const prev = state.bmode;
+  state.bmode = mode;
+  state.buildings = mode !== 'off';
+  $('bmode').value = mode;
+  if (mode === '2d' && prev !== '2d' && state.ground === 'photo') {
+    groundBefore2d = 'photo';
+    state.ground = 'map'; $('ground').value = 'map'; rerenderGround();
+    if (!quiet) setStatus('2D 지도책 모양: 지면을 일반 지도로 바꿨어요 (3D로 돌아가면 위성지도로 되돌아가요).');
+  } else if (mode !== '2d' && prev === '2d' && groundBefore2d) {
+    // 2D에서 나오면 자동으로 바꿨던 지면(위성)을 되돌린다
+    state.ground = groundBefore2d; $('ground').value = groundBefore2d; rerenderGround();
+    groundBefore2d = null;
+  }
+  if (mode !== 'off' && prev !== mode && (mode === '2d' || prev === '2d')) {
+    buildBuildings();
+    refreshPaintUI();
+    for (const k of ['tour', 'store', 'med', 'bus', 'subway']) if (layerOn(k)) enableLayer(k, true); // 아이콘 높이 다시
+  }
+  if (blayer?.mesh) blayer.mesh.visible = state.buildings;
+  if (bLabels) bLabels.visible = state.buildings;
+  syncHash();
+}
+$('bmode').value = state.bmode;
+$('bmode').addEventListener('change', () => setBuildingMode($('bmode').value));
 $('memo-show').addEventListener('change', () => { state.memos = $('memo-show').checked; memos.setVisible(state.memos); });
 $('mark-show').addEventListener('change', () => { state.marks = $('mark-show').checked; for (const it of overlay.items) if (it.markNo) it.hidden = !state.marks; });
 $('shadows').addEventListener('change', () => { state.shadows = $('shadows').checked; updateSun(); });
@@ -1459,24 +1869,55 @@ function refreshHeights() {
   memos.setFrame(frame, heightAt);
   route.setFrame(frame, heightAt);
   refreshPaintUI();
-  for (const k of ['tour', 'store', 'med', 'bus']) if (layerOn(k)) enableLayer(k, true);
+  for (const k of ['tour', 'store', 'med', 'bus', 'subway']) if (layerOn(k)) enableLayer(k, true);
   if (target.set) targetMarker.position.y = heightAt(target.x, target.z) + target.alt + 0.3;
   selectAsset(selectedAsset);
 }
 window.addEventListener('hashchange', () => { if (readHash()) { $('radius').value = state.size; $('radius-out').textContent = `${state.size} m`; generate(); } });
 
 // ───────────────────────── 사진·도움말·버전·의견·방문자 ─────────────────────────
-let photos = [], photoIdx = 0;
-async function openPhotos() {
+let photos = [], photoIdx = 0, photoSrc = 'kto', ktoPlaces = null, ktoFor = '';
+const PHOTO_STEP = 12; // 장소마다 처음 보여 줄 사진 수 (더 보기로 늘림)
+async function openPhotos(src) {
   $('photo-dialog').hidden = false;
+  if (typeof src === 'string') photoSrc = src;
+  else photoSrc = statusCache?.tour ? photoSrc : 'wiki';
+  $('photo-tabs').querySelector('[data-src="kto"]').hidden = !statusCache?.tour;
+  for (const b of $('photo-tabs').children) b.classList.toggle('on', b.dataset.src === photoSrc);
   $('photo-view').hidden = true;
   $('photo-grid').hidden = false;
   $('photo-grid').innerHTML = `<p class="muted">${esc(t('loc.loading'))}</p>`;
+  $('photo-count').textContent = '';
   try {
-    photos = await nearbyPhotos(state.lat, state.lon, frame.half * 1.2, 48);
-    if (!photos.length) { $('photo-grid').innerHTML = '<p class="muted">이 근처에서 찍은 공개 사진이 없습니다.</p>'; return; }
-    $('photo-grid').innerHTML = photos.map((p, i) => `<button type="button" data-i="${i}" title="${esc(p.title)}"><img loading="lazy" src="${esc(p.thumb)}" alt="${esc(p.title)}"></button>`).join('') + '<p class="muted small">사진: 위키미디어 공용 (각 사진의 저작자·라이선스를 따릅니다)</p>';
+    if (photoSrc === 'kto') {
+      const key = `${state.lat.toFixed(4)},${state.lon.toFixed(4)},${frame.half}`;
+      if (ktoFor !== key || !ktoPlaces) { ktoPlaces = await tourPhotos(state.lat, state.lon, Math.round(frame.half * 1.3)); ktoFor = key; ktoPlaces.forEach((p) => { p.shown = PHOTO_STEP; }); }
+      renderKto();
+    } else {
+      photos = await nearbyPhotos(state.lat, state.lon, frame.half * 1.2, 48);
+      $('photo-count').textContent = photos.length ? `사진 ${photos.length}` : '';
+      if (!photos.length) { $('photo-grid').innerHTML = '<p class="muted">이 근처에서 찍은 공개 사진이 없습니다.</p>'; return; }
+      $('photo-grid').innerHTML = photos.map((p, i) => `<button type="button" data-i="${i}" title="${esc(p.title)}"><img loading="lazy" src="${esc(p.thumb)}" alt="${esc(p.title)}"></button>`).join('') + '<p class="muted small">사진: 위키미디어 공용 (각 사진의 저작자·라이선스를 따릅니다)</p>';
+    }
   } catch (e) { $('photo-grid').innerHTML = `<p class="muted">사진을 불러오지 못했습니다: ${esc(e.message)}</p>`; }
+}
+/** 관광공사 사진: 장소별 묶음 + 더 보기. 사진 목록(photos)은 보이는 순서대로 만들어 넘겨 보기에 쓴다 */
+function renderKto() {
+  if (!ktoPlaces?.length) { $('photo-grid').innerHTML = '<p class="muted">이 영역에 한국관광공사 사진이 있는 장소가 없습니다. 위키미디어 사진 탭을 눌러 보세요.</p>'; return; }
+  photos = [];
+  const total = ktoPlaces.reduce((n, p) => n + p.photos.length, 0);
+  $('photo-count').textContent = `장소 ${ktoPlaces.length}곳 · 사진 ${total}`;
+  let html = '';
+  ktoPlaces.forEach((pl, pi) => {
+    html += `<h3 class="ph-place"><button type="button" class="link" data-go="${pi}" title="지도에서 보기">${esc(pl.name)}</button> <small class="muted">${pl.photos.length}장 · ${pl.dist.toLocaleString()} m</small></h3>`;
+    for (const ph of pl.photos.slice(0, pl.shown)) {
+      const i = photos.push({ thumb: ph.url, small: ph.thumb, title: pl.name, author: '한국관광공사', license: '관광공사 이용 조건', page: `https://korean.visitkorea.or.kr/detail/ms_detail.do?cotid=${pl.id}`, place: pl }) - 1;
+      html += `<button type="button" data-i="${i}" title="${esc(pl.name)}"><img loading="lazy" src="${esc(ph.thumb)}" alt="${esc(pl.name)}"></button>`;
+    }
+    if (pl.photos.length > pl.shown) html += `<p class="ph-more"><button type="button" data-more="${pi}">더 보기 (${pl.photos.length - pl.shown}장 남음)</button></p>`;
+  });
+  html += '<p class="muted small">사진·정보: 한국관광공사</p>';
+  $('photo-grid').innerHTML = html;
 }
 function showPhoto(i) {
   photoIdx = (i + photos.length) % photos.length;
@@ -1485,7 +1926,14 @@ function showPhoto(i) {
   $('photo-img').src = p.thumb;
   $('photo-cap').innerHTML = `${esc(p.title)} · ${esc(p.author || '')} · ${esc(p.license || '')} ${p.date ? '· ' + esc(p.date) : ''} · <a href="${esc(p.page)}" target="_blank" rel="noopener">원본 ↗</a>`;
 }
-$('photo-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) showPhoto(+b.dataset.i); });
+$('photo-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-src]'); if (b) openPhotos(b.dataset.src); });
+$('photo-grid').addEventListener('click', (e) => {
+  const more = e.target.closest('[data-more]');
+  if (more) { const y = $('photo-grid').scrollTop; ktoPlaces[+more.dataset.more].shown += 24; renderKto(); $('photo-grid').scrollTop = y; return; }
+  const go = e.target.closest('[data-go]');
+  if (go) { const pl = ktoPlaces[+go.dataset.go]; $('photo-dialog').hidden = true; goTo(pl.lat, pl.lon, pl.name); return; }
+  const b = e.target.closest('[data-i]'); if (b) showPhoto(+b.dataset.i);
+});
 $('photo-prev').addEventListener('click', () => showPhoto(photoIdx - 1));
 $('photo-next').addEventListener('click', () => showPhoto(photoIdx + 1));
 $('photo-back').addEventListener('click', () => { $('photo-view').hidden = true; $('photo-grid').hidden = false; });
@@ -1559,6 +2007,7 @@ $('cheer-send').addEventListener('click', async () => {
 
 function afterStatus() {
   $('map-source').querySelector('[value="vworld"]').disabled = !statusCache.vworldTiles;
+  $('map-source').querySelector('[value="naver"]').disabled = !statusCache.naverMap;
   const rows = [
     ['장소 검색·주소', statusCache.vworld ? '브이월드' : 'OpenStreetMap (Nominatim·Photon)'],
     ['건물 모양·높이', 'OpenFreeMap (OpenStreetMap)'],
@@ -1767,10 +2216,10 @@ async function execute(actions) {
         case 'clear_paint': blayer?.clearPaint(); refreshPaintUI(); out.push('칠한 색을 모두 지웠어요.'); break;
         case 'clear_selection': blayer?.select([]); multiMode = false; updateMulti(); selectAsset(null); out.push('선택을 풀었어요.'); break;
         case 'usage': enableUsage(onOff(val)); out.push(`건물 용도 표시를 ${onOff(val) ? '켰어요' : '껐어요'}.`); break;
-        case 'tour': case 'store': case 'medical': case 'bus': {
+        case 'tour': case 'store': case 'medical': case 'bus': case 'subway': {
           const k = a.cmd === 'medical' ? 'med' : a.cmd;
           await enableLayer(k, onOff(val));
-          out.push(`${{ tour: '관광', store: '상가', med: '의료', bus: '교통' }[k]} 정보를 ${onOff(val) ? `켰어요 (${poiLayers[k].items.length}곳)` : '껐어요'}.`);
+          out.push(`${{ tour: '관광', store: '상가', med: '의료', bus: '교통', subway: '지하철 역·노선' }[k]} 정보를 ${onOff(val) ? `켰어요 (${poiLayers[k].items.length}곳)` : '껐어요'}.`);
           break;
         }
         case 'memo_pins': state.memos = onOff(val); $('memo-show').checked = state.memos; memos.setVisible(state.memos); out.push(`핀 메모를 ${state.memos ? '보이게 했어요' : '숨겼어요'}.`); break;
@@ -1814,12 +2263,18 @@ async function execute(actions) {
           break;
         }
         case 'map_source': {
-          const v = /v-?world|브이월드/i.test(String(val)) ? 'vworld' : 'open';
+          const v = /v-?world|브이월드/i.test(String(val)) ? 'vworld' : /naver|네이버/i.test(String(val)) ? 'naver' : 'open';
+          if (v === 'naver' && !statusCache.naverMap) { out.push('네이버 지도는 서버에 NAVER_CLIENT_ID/SECRET이 있어야 쓸 수 있어요.'); break; }
           if (v === 'vworld' && !statusCache.vworldTiles) { out.push('브이월드 지도는 서버에 VWORLD_KEY가 있어야 쓸 수 있어요.'); break; }
           state.mapSource = v; $('map-source').value = v; await rerenderGround(); out.push(`지도 출처를 바꿨어요.`);
           break;
         }
-        case 'buildings': state.buildings = onOff(val); $('buildings').checked = state.buildings; if (blayer?.mesh) blayer.mesh.visible = state.buildings; out.push(`건물을 ${state.buildings ? '보이게 했어요' : '숨겼어요'}.`); break;
+        case 'buildings': {
+          const mode = a.text === '2d' || a.text === '3d' ? a.text : onOff(val) ? (state.bmode === 'off' ? '3d' : state.bmode) : 'off';
+          setBuildingMode(mode);
+          out.push(mode === 'off' ? '건물을 숨겼어요.' : mode === '2d' ? '건물을 2D 지도책 모양으로 바꿨어요.' : '건물을 3D 입체로 보여요.');
+          break;
+        }
         case 'shadows': state.shadows = onOff(val); $('shadows').checked = state.shadows; updateSun(); out.push(`그림자를 ${state.shadows ? '켰어요' : '껐어요'}.`); break;
         case 'sun_time': {
           sunPlay(false);
@@ -1845,6 +2300,18 @@ async function execute(actions) {
         }
         case 'fit_width': fitWidth(); out.push('지도를 화면 폭에 맞췄어요.'); break;
         case 'photos': openPhotos(); out.push('주변 사진을 열었어요.'); break;
+        case 'flight': {
+          if (a.text === 'speed') {
+            if (!flight.active) { out.push('먼저 비행을 시작해 주세요 ("비행 모드").'); break; }
+            const v = Number(a.value);
+            if (Number.isFinite(v)) flight.setTarget(v, true); else flight.setTarget(flight.targetKmh + (/(느리|줄|낮)/.test(String(a.place || '')) ? -20 : 20), true);
+            out.push(`목표 속도를 ${flight.targetKmh} km/h로 맞췄어요${flight.kind === 'plane' ? ' (속도 유지 켬)' : ''}.`);
+            break;
+          }
+          if (a.text === 'stop') { if (flight.active) flight.stop(); out.push('비행 모드를 끝냈어요.'); }
+          else { startFlight(a.text === 'drone' ? 'drone' : 'plane'); out.push(a.text === 'drone' ? '드론 비행을 시작해요. 도움말은 화면 왼쪽 아래에 있어요. (Esc 끝내기)' : '경비행기 비행을 시작해요. W 추력, ↑↓ 기수, ←→ 선회 (Esc 끝내기)'); }
+          break;
+        }
         case 'guide': $('help-open').click(); out.push('사용법을 열었어요.'); break;
         case 'menu_panel': { const open = onOff(val); document.body.classList.toggle('left-closed', !open); out.push(open ? '메뉴를 열었어요.' : '메뉴를 접었어요.'); break; }
         case 'route_panel': onOff(val ?? 1) ? openRoute() : closeRoute(); out.push('길찾기 창을 ' + (onOff(val ?? 1) ? '열었어요.' : '닫았어요.')); break;
@@ -1860,6 +2327,7 @@ async function execute(actions) {
         }
         case 'export_glb': await exportGLB(); out.push('GLB 파일을 저장했어요.'); break;
         case 'export_pdf': await savePdf(); out.push('PDF 파일을 저장했어요.'); break;
+        case 'export_image': await saveImage(a.text === 'png' ? 'png' : 'jpeg'); out.push(`${a.text === 'png' ? 'PNG' : 'JPEG'} 이미지를 저장했어요.`); break;
         case 'help': break;
         default: out.push(`(지원하지 않는 명령: ${a.cmd})`);
       }
@@ -1897,7 +2365,7 @@ applyI18n();
 if (innerWidth <= 680) { document.body.classList.add('left-closed'); setAssistant(false, false); }
 else if (localStorage.getItem('rea3d.assistant') === 'closed') setAssistant(false, false);
 const chat = new ChatPanel({ execute, getState });
-if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, get frame() { return frame; } };
+if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; } };
 renderAssetList();
 resize();
 generate({ keepCamera: false });
