@@ -139,7 +139,7 @@ export async function nearbyPhotos(lat, lon, radius = 500, limit = 40) {
 const LINE_COLORS = { '1': '#0052A4', '2': '#00A84D', '3': '#EF7C1C', '4': '#00A5DE', '5': '#996CAC', '6': '#CD7C2F', '7': '#747F00', '8': '#E6186C', '9': '#BDB092', 신분당: '#D4003B', 수인분당: '#F5A200', 분당: '#F5A200', 경의중앙: '#77C4A3', 공항: '#0090D2', 경춘: '#0C8E72', 우이신설: '#B0CE18', 서해: '#81A914', 신림: '#6789CA', 김포골드: '#A17800', 경강: '#003DA5', GTX: '#9A6292' };
 export function subwayLineColor(tags) {
   if (tags.colour && /^#?[0-9a-f]{6}$/i.test(tags.colour)) return tags.colour.startsWith('#') ? tags.colour : `#${tags.colour}`;
-  const n = `${tags.ref || ''} ${tags.name || ''}`;
+  const n = `${tags.ref || ''} ${tags.name || ''}`.replace(/·/g, '').replace(/AREX/i, '공항');
   for (const [k, c] of Object.entries(LINE_COLORS)) if (new RegExp(/^\d$/.test(k) ? `(^|\\D)${k}(호선|$|\\s)` : k).test(n)) return c;
   return '#8a8f98';
 }
@@ -147,7 +147,19 @@ export function shortLine(tags) {
   const n = tags.ref || tags.name || '';
   const m = n.match(/(\d)\s*호선/) || (/^\d$/.test(n) ? [n, n] : null);
   if (m) return `${m[1]}호선`;
-  return n.replace(/^(수도권\s*전철|서울\s*지하철|도시철도)\s*/, '').replace(/\s*\(.*\)$/, '').replace(/:.*$/, '').trim().slice(0, 10) || '노선';
+  // 같은 노선의 다른 이름을 하나로: AREX = 공항철도, 경의·중앙선 = 경의중앙
+  const all = `${tags.name || ''} ${tags.ref || ''}`;
+  if (/AREX|공항철도/i.test(all)) return '공항철도';
+  const x = n.replace(/^(수도권\s*전철|서울\s*지하철|도시철도|광역철도)\s*/, '').replace(/\s*\(.*$/, '').replace(/:.*$/, '').replace(/·/g, '').trim();
+  return (x.length > 2 ? x.replace(/선$/, '') : x).slice(0, 10) || '노선';
+}
+/** 노선 관계가 지하철·광역전철인지(역 노선 표시) 장거리 열차 운행 계통인지(회색 철도선 하나로) */
+export function lineKind(tags) {
+  if (tags.route === 'subway' || tags.route === 'light_rail') return 'metro';
+  const n = `${tags.name || ''} ${tags.ref || ''} ${tags.network || ''}`;
+  if (/KTX|SRT|ITX|무궁화|새마을|누리로|관광|화물|intercity|express/i.test(n) || /long_distance|high_speed|night/.test(tags.service || '')) return 'rail';
+  if (/수도권|광역|전철|호선|공항|AREX|경의|중앙|경춘|서해|경강|GTX|수인|분당|신림|우이|김포/i.test(n)) return 'metro';
+  return 'rail';
 }
 export async function subwayData(frame, signal) {
   const s = frame.toLonLat(-frame.half, frame.half), n = frame.toLonLat(frame.half, -frame.half);
@@ -171,21 +183,30 @@ rel["route"~"^(subway|light_rail|train)$"](${bb});out geom(${bb});`;
     const p = { id: `osm:${e.type}${e.id}`, name: /역$/.test(name) ? name : `${name}역`, names: { ko: name, en: t['name:en'] }, lat, lon, layers: { subway: kind }, source: 'osm', lines: [] };
     seen.set(key, p); stations.push(p);
   }
+  const mPer = 111320, mLon = mPer * Math.cos((frame.toLonLat(0, 0).lat * Math.PI) / 180);
   for (const r of rels) {
     const t = r.tags || {};
-    const color = subwayLineColor(t), label = shortLine(t);
+    const metro = lineKind(t) === 'metro';
+    // 장거리 열차(KTX·ITX·무궁화…)는 운행 계통이 여럿이라 회색 '철도' 하나로 합치고 역 노선에는 넣지 않는다
+    const color = metro ? subwayLineColor(t) : '#8a8f98', label = metro ? shortLine(t) : '철도';
     const paths = (r.members || []).filter((m) => m.type === 'way' && m.geometry?.length > 1 && !m.role?.startsWith('platform') && m.role !== 'stop').map((m) => m.geometry.filter(Boolean).map((g) => [g.lon, g.lat]));
-    if (paths.length) lines.push({ id: r.id, label, color, route: t.route, paths });
-    // 역 이름이 정차역에 있으면 그 역의 노선으로
+    if (paths.length) lines.push({ id: r.id, label, color, route: metro ? 'subway' : 'train', paths });
+    if (!metro) continue;
+    // 정차 지점마다 가장 가까운 역(400 m 안) 하나에만 이 노선을 붙인다
     for (const m of r.members || []) if (/stop|station/.test(m.role || '') || m.type === 'node') {
       const g = m.lat != null ? m : m.geometry?.[0];
       if (!g) continue;
-      for (const st of stations) if (Math.abs(st.lat - g.lat) < 0.004 && Math.abs(st.lon - g.lon) < 0.005 && !st.lines.some((l) => l.label === label)) st.lines.push({ label, color });
+      let best = null, bd = 400; // 큰 역은 승강장이 역 중심에서 300 m 넘게 떨어지기도 한다
+      for (const st of stations) { const d = Math.hypot((st.lat - g.lat) * mPer, (st.lon - g.lon) * mLon); if (d < bd) { bd = d; best = st; } }
+      if (best && !best.lines.some((l) => l.label === label)) best.lines.push({ label, color });
     }
   }
+  // 1호선·2호선… 순, 그다음 이름 순으로(역 이름표의 노선 점 순서)
+  const order = (l) => (/^(\d)호선$/.test(l.label) ? +l.label[0] : 50);
+  for (const st of stations) st.lines.sort((a, b) => order(a) - order(b) || a.label.localeCompare(b.label, 'ko'));
   // 같은 노선(상·하행 두 관계)은 한 번만 그리기
   const uniq = new Map();
-  for (const l of lines) { const k = `${l.label}|${l.color}`; if (!uniq.has(k)) uniq.set(k, l); else uniq.get(k).paths.push(...l.paths); }
+  for (const l of lines) { const k = l.label; if (!uniq.has(k)) uniq.set(k, l); else uniq.get(k).paths.push(...l.paths); }
   return { stations, exits, lines: [...uniq.values()] };
 }
 export async function subwayArrivals(name) { return api('subway', { name }); }
