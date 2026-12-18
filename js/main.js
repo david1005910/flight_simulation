@@ -260,8 +260,11 @@ async function applyGround(signal) {
   groundMesh.material.needsUpdate = true;
   groundCredit = credit;
   updateCredits();
-  if (note === 'groundFallback') setStatus('벡터 지도를 그리지 못해 래스터 지도로 대신했습니다.');
+  groundNote = note === 'groundFallback' ? '벡터 지도를 그리지 못해 래스터 지도로 대신했습니다.'
+    : note === 'vworldDown' ? '브이월드 지도가 응답하지 않아(점검 중이거나 키 문제) 공개 지도(OSM·Esri)로 대신 그렸습니다.' : '';
+  if (groundNote) setStatus(groundNote);
 }
+let groundNote = '';
 
 function updateCredits() {
   const parts = [groundCredit, '건물·지점 © OpenMapTiles © OpenStreetMap contributors', '지형 Terrarium (AWS)'];
@@ -2372,7 +2375,7 @@ async function rerenderGround() {
   if (!groundMesh) return;
   setStatus(t('st.ground'), true);
   const my = (groundBusy = {});
-  try { await applyGround(); if (my === groundBusy) setStatus(t('st.done', { n: (vec?.buildings.length ?? 0).toLocaleString() })); }
+  try { await applyGround(); if (my === groundBusy) setStatus(groundNote || t('st.done', { n: (vec?.buildings.length ?? 0).toLocaleString() })); }
   catch (e) { setStatus(`오류: ${e.message}`); }
 }
 function refreshHeights() {
@@ -2889,7 +2892,7 @@ applyI18n();
 if (innerWidth <= 680) { document.body.classList.add('left-closed'); setAssistant(false, false); }
 else if (localStorage.getItem('rea3d.assistant') === 'closed') setAssistant(false, false);
 const chat = new ChatPanel({ execute, getState });
-if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; } };
+if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; }, get vec() { return vec; }, get layer() { return blayer; } };
 renderAssetList();
 resize();
 generate({ keepCamera: false });

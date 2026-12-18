@@ -130,17 +130,25 @@ async function renderNaver(frame, ground, { labels, lang, W }, signal) {
 export async function loadGround(frame, opts, signal) {
   const limit = Math.min(opts.maxTex, 4096);
   const W = frame.size > 1200 ? Math.min(4096, limit) : 2048;
-  const src = opts.vworld && VWORLD_GROUNDS[opts.ground] ? VWORLD_GROUNDS[opts.ground] : GROUNDS[opts.ground] ?? GROUNDS.photo;
+  let src = opts.vworld && VWORLD_GROUNDS[opts.ground] ? VWORLD_GROUNDS[opts.ground] : GROUNDS[opts.ground] ?? GROUNDS.photo;
   let canvas, credit = src.credit, note = '';
+  if (src.raster && opts.vworld) {
+    // 브이월드: 점검·키 문제로 타일이 절반 넘게 안 오면 공개 지도로 바꿔 그린다(빈 지면 대신)
+    const r = await renderRaster(frame, src.raster, src.maxZ, limit, signal);
+    if (r.ok >= r.total * 0.5) canvas = r.canvas;
+    else { r.canvas.width = 0; src = GROUNDS[opts.ground] ?? GROUNDS.photo; credit = src.credit; note = 'vworldDown'; }
+  }
   if (opts.naver) {
     const r = await renderNaver(frame, opts.ground, { labels: opts.labels, lang: opts.lang === 'local' ? 'ko' : opts.lang, W }, signal);
     if (r.ok) return { canvas: r.canvas, credit: '© NAVER Corp.', note: r.ok < r.total ? 'groundFail' : '' };
     note = 'groundFail'; // 네이버 실패 → 아래 공개 지도로
   }
   if (src.raster) {
-    const r = await renderRaster(frame, src.raster, src.maxZ, limit, signal);
-    if (!r.ok) note = 'groundFail';
-    canvas = r.canvas;
+    if (!canvas) {
+      const r = await renderRaster(frame, src.raster, src.maxZ, limit, signal);
+      if (!r.ok) note = 'groundFail';
+      canvas = r.canvas;
+    }
     if (opts.labels && src.labelStyle) {
       try {
         const lab = await renderVector(frame, src.labelStyle, { lang: opts.lang, labels: true, labelsOnly: true, W });

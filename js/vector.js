@@ -59,13 +59,15 @@ export async function loadVector(frame, signal) {
         for (let i = 0; B && i < B.length; i++) {
           const f = B.feature(i), p = f.properties;
           if (p.hide_3d === true || p.hide_3d === 'true') continue;
-          const h = Number(p.render_height) || 8, mh = Number(p.render_min_height) || 0;
+          // 높이 자료가 없으면(OSM에 높이·층수 없음) 땅 넓이로 층수를 짐작한다 — 모두 8 m로 같으면 납작해 보인다
+          const known = Number(p.render_height) > 0, mh = Number(p.render_min_height) || 0;
           for (const rings of ringsOf(f.toGeoJSON(tx, ty, 14).geometry)) {
             let cx = 0, cz = 0;
             for (const q of rings[0]) { cx += q.x; cz += q.z; }
             cx /= rings[0].length; cz /= rings[0].length;
             if (!frame.contains(cx, cz) || !ownTile(cx, cz)) continue;
-            buildings.push({ rings, h: Math.max(h, mh + 1), mh, cx, cz, pois: [], colour: typeof p.colour === 'string' ? p.colour : null });
+            const h = known ? Number(p.render_height) : estimateHeight(rings[0], cx, cz);
+            buildings.push({ rings, h: Math.max(h, mh + 1), mh, cx, cz, pois: [], colour: typeof p.colour === 'string' ? p.colour : null, hEst: !known });
           }
         }
         const P = vt.layers.poi;
@@ -155,7 +157,8 @@ function placeOn(geo, o, ox, oz, y) {
 function pitchedRoof(o, y, kind) {
   const ov = 0.35, W = o.w / 2 + ov, D = o.d / 2 + ov, rise = Math.min(o.d * 0.38, 3.2), ridge = kind === 'hip' ? Math.max(W - D, 0.2) : W;
   const P = [[-W, 0, -D], [W, 0, -D], [W, 0, D], [-W, 0, D], [-ridge, rise, 0], [ridge, rise, 0]];
-  const T = [[0, 1, 5], [0, 5, 4], [2, 3, 4], [2, 4, 5], [1, 2, 5], [3, 0, 4]];
+  // 바깥(위)에서 볼 때 반시계 방향 — 반대로 감기면 법선이 아래를 향해 지붕이 어둡고 칙칙해진다
+  const T = [[0, 5, 1], [0, 4, 5], [2, 4, 3], [2, 5, 4], [1, 5, 2], [3, 4, 0]];
   const pos = new Float32Array(T.length * 9);
   T.forEach((t, i) => t.forEach((k, j) => pos.set(P[k], i * 9 + j * 3)));
   const g = new THREE.BufferGeometry();
@@ -211,6 +214,19 @@ const WHITE = new THREE.Color('#ffffff');
  * 벽에는 층마다 창문 줄·층 경계선, 1층은 넓은 상가 유리, 꼭대기는 처마 띠를 그린다.
  * 멀리서는 창 무늬가 자글거리지 않게 화면 크기에 따라 흐리게 사라진다. 밤에는 창 일부에 불이 켜진다.
  */
+/** 높이 자료가 없는 건물의 높이 짐작(m): 작은 집 2~3층, 다세대·빌라 3~5층, 큰 건물 4~6층. 위치로 정해지는 값이라 매번 같다 */
+function estimateHeight(ring, cx, cz) {
+  let a = 0;
+  for (let k = 0; k < ring.length; k++) { const p = ring[k], q = ring[(k + 1) % ring.length]; a += p.x * q.z - q.x * p.z; }
+  a = Math.abs(a / 2);
+  const r = hashUnit(cx * 3.17 + cz * 5.91);
+  const floors = a < 60 ? 1 + Math.floor(r * 2.2)       // 1~3층
+    : a < 150 ? 2 + Math.floor(r * 2.6)                 // 2~4층
+    : a < 400 ? 3 + Math.floor(r * 2.8)                 // 3~5층
+    : 4 + Math.floor(r * 2.6);                          // 4~6층
+  return floors * 3 + 1.2; // 층 3 m + 지붕·기초
+}
+
 function facadeMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.05 });
   m.onBeforeCompile = (sh) => {
@@ -265,22 +281,39 @@ if (vInfo.w < 2.5) {
     // 아파트: 층마다 흰 발코니 난간 띠
     if (apt) { float rail = smoothstep(0.02, 0.05, fv) * (1.0 - smoothstep(0.24, 0.27, fv)) * (1.0 - ground) * lod; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.90), rail * 0.75); }
     // 벽 아래는 땅에 가려 어둡고(주변광 가림), 위로 갈수록 하늘빛을 더 받는다
-    diffuseColor.rgb *= mix(0.7, 1.0, smoothstep(0.0, 4.0, h)) * (0.95 + 0.08 * clamp(h / max(H, 1.0), 0.0, 1.0));
+    // 낮은 건물일수록 벽 전체에 걸쳐 아래→위 밝기 차이를 크게 줘서 높이가 느껴지게
+    float hr = clamp(h / max(H, 1.0), 0.0, 1.0);
+    diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, min(4.0, H * 0.6), h)) * mix(0.9, 1.06, hr);
+    // 벽 방향에 따라 밝기를 달리해(남·서쪽 밝게, 북·동쪽 어둡게) 해가 낮거나 그늘이어도 모서리가 또렷하다
+    float face = dot(normalize(n.xz + vec2(1e-4)), normalize(vec2(-0.55, 0.83)));
+    diffuseColor.rgb *= 0.8 + 0.2 * face;
     // 층 경계(슬래브) 선과 처마 띠
     float slab = (1.0 - smoothstep(0.0, 0.05, fv)) * (1.0 - ground) * lod;
     diffuseColor.rgb *= 1.0 - slab * 0.12;
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.08 + 0.04, top);
     // 밤: 창 일부에 따뜻한 불빛
     winGlow = win * step(0.45, rnd) * uNight * (0.6 + 0.4 * hash2(floor(vec2(u, v)) + 7.7));
+  } else if (vSel < 0.5 && vStyle.x > 2.5 && vInfo.w > 0.5 && vInfo.w < 1.5 && n.y > 0.25) {
+    // 작은 집의 경사 지붕: 벽과 확실히 다른 기와·강판 색(주황 기와, 청회색, 녹색, 짙은 갈색)
+    float rk = hash2(vec2(vStyle.y * 57.0, 1.7)); // 지붕 모양(맞배·모임)과 따로 고른다
+    vec3 roof = rk < 0.4 ? vec3(0.70, 0.40, 0.28) : rk < 0.7 ? vec3(0.42, 0.48, 0.58) : rk < 0.85 ? vec3(0.50, 0.37, 0.30) : vec3(0.42, 0.55, 0.46);
+    diffuseColor.rgb = roof * (0.85 + 0.3 * smoothstep(0.3, 1.0, n.y));
   } else if (n.y > 0.7) {
-    diffuseColor.rgb *= vInfo.w > 0.5 && vInfo.w < 1.5 ? 0.86 : 0.93; // 옥상은 살짝 어둡게
+    if (vInfo.w > 0.5 && vInfo.w < 1.5) diffuseColor.rgb *= 0.86; // 옥상 설비는 어둡게
+    else if (vSel < 0.5) {
+      // 평지붕: 밝은 콘크리트, 낮은 건물의 일부는 초록 방수 페인트 — 벽과 지붕이 또렷이 갈린다
+      float rk = hash2(vec2(vStyle.y * 91.0, 3.3));
+      vec3 slab = mix(vec3(0.80, 0.80, 0.77), diffuseColor.rgb, 0.35);
+      if (vInfo.y - vInfo.x < 20.0 && rk < 0.22) slab = vec3(0.50, 0.66, 0.56);
+      diffuseColor.rgb = slab * 1.05;
+    }
   } else if (vInfo.w > 0.5 && vInfo.w < 1.5) {
     diffuseColor.rgb *= 0.9; // 옥상 기계실 벽
   }
 }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.28 * uUsage;\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.28 * uUsage;\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * (1.0 - step(1.5, vSel)) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
   };
-  m.customProgramCacheKey = () => 'facade-v4';
+  m.customProgramCacheKey = () => 'facade-v9';
   return m;
 }
 
@@ -424,7 +457,9 @@ export class BuildingLayer {
     const a = this.colorAttr.array;
     for (let v = b.start; v < b.start + b.count; v++) { a[v * 3] = c.r; a[v * 3 + 1] = c.g; a[v * 3 + 2] = c.b; }
     this.colorAttr.needsUpdate = true;
-    if (this.selAttr) { this.selAttr.array.fill(this.selected.has(b.i) ? 1 : 0, b.start, b.start + b.count); this.selAttr.needsUpdate = true; }
+    // aSel: 0 기본, 1 선택(깜빡임), 2 칠한 색·용도 색(지붕도 그 색 그대로)
+    const own = this.paint.has(b.i) || (this.usageOn && this.usageEnabled.has(b.usage));
+    if (this.selAttr) { this.selAttr.array.fill(this.selected.has(b.i) ? 1 : own ? 2 : 0, b.start, b.start + b.count); this.selAttr.needsUpdate = true; }
   }
   recolorAll() { for (const b of this.list) this.recolor(b.i); }
 

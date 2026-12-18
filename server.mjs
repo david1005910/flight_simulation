@@ -11,7 +11,8 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT) || 5173;
 
 // ── .env 읽기 ──
-const envFile = join(root, '.env');
+// 데스크톱 앱은 사용자 설정 폴더의 .env·data를 쓴다(MAP3D_ENV_FILE · MAP3D_DATA_DIR). 없으면 이 폴더.
+const envFile = process.env.MAP3D_ENV_FILE || join(root, '.env');
 if (existsSync(envFile)) {
   for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
@@ -415,7 +416,8 @@ const api = {
 };
 
 // ── 의견·방문자 (서버 data/ 폴더에 저장) ──
-const dataDir = join(root, 'data');
+const dataDir = process.env.MAP3D_DATA_DIR || join(root, 'data');
+let vworldDownUntil = 0; // 브이월드 점검 감지 시각 + 5분
 async function feedback(req, res) {
   let body = '';
   for await (const c of req) { body += c; if (body.length > 8000) break; }
@@ -463,9 +465,15 @@ createServer(async (req, res) => {
   }
   if (vt) {
     if (!K.vworld) return send(res, 503, { error: 'VWORLD_KEY 없음' });
+    if (Date.now() < vworldDownUntil) return send(res, 503, { error: '브이월드 서비스 점검 중' });
     const ext = vt[1] === 'Satellite' ? 'jpeg' : 'png';
     try {
-      const r = await fetch(`https://api.vworld.kr/req/wmts/1.0.0/${K.vworld}/${vt[1]}/${vt[2]}/${vt[3]}/${vt[4]}.${ext}`, { headers: { Referer: K.referer }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`https://api.vworld.kr/req/wmts/1.0.0/${K.vworld}/${vt[1]}/${vt[2]}/${vt[3]}/${vt[4]}.${ext}`, { headers: { Referer: K.referer }, signal: AbortSignal.timeout(15000), redirect: 'manual' });
+      // 점검 중이면 브이월드가 모든 요청을 안내 페이지(serviceNotice)로 돌린다 → 5분 동안은 묻지 않고 바로 실패
+      if (r.status >= 300 && r.status < 400) {
+        if (/notice/i.test(r.headers.get('location') || '')) { vworldDownUntil = Date.now() + 5 * 60_000; console.warn('브이월드 점검 중(서비스 중단 안내로 이동) — 5분 동안 공개 지도로 대신'); }
+        return send(res, 503, { error: '브이월드 서비스 점검 중' });
+      }
       const buf = Buffer.from(await r.arrayBuffer());
       const ct = r.headers.get('content-type') || '';
       if (!r.ok || !ct.startsWith('image/')) return send(res, 502, { error: `vworld tile ${r.status} ${buf.toString('utf8', 0, 120)}` });
@@ -496,7 +504,7 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
-}).listen(port, async () => {
+}).listen(port, process.env.MAP3D_HOST || undefined, async () => { // 데스크톱 앱은 127.0.0.1(이 컴퓨터에서만)
   const s = await api.status();
   console.log(`Map3D Studio: http://localhost:${port}/`);
   console.log('공공데이터 키:', Object.entries(s).filter(([k]) => !['feedback', 'visitors', 'naverClientId', 'googleMapsKey'].includes(k)).map(([k, v]) => `${k}=${v ? '있음' : '없음(공개 데이터로 대체)'}`).join(', '));
