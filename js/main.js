@@ -31,6 +31,11 @@ const lname = (o) => (getLang() === 'ko' ? o.ko : o.en || o.ko);
 
 initLang();
 let nvActive = false, nvFailed = false; // 2D 네이버 지도가 가운데 화면을 덮고 있는지 · 불러오기 실패
+/** 네이버 지도가 자세히 보여 주는 곳(한국)인지. 대략의 사각형에서 규슈·쓰시마 쪽(남동쪽 모서리)은 뺀다 */
+function inKorea(lat, lon) {
+  if (!(lat >= 32.9 && lat <= 38.8 && lon >= 124.0 && lon <= 132.0)) return false;
+  return !(lat < 34.75 && lon > 129.15);
+}
 
 // ───────────────────────── 상태 ─────────────────────────
 const state = {
@@ -311,7 +316,13 @@ async function generate({ keepCamera = false } = {}) {
   const signal = abortCtl.signal;
   frame = new Frame(state.lat, state.lon, state.size);
   syncHash();
-  if (nvActive) nvSync();
+  if (nvActive) {
+    // 새 구역에 맞는 2D 지도가 바뀌면(예: 한국 밖이라 네이버 → 구글) 바꿔 띄우고, 쓸 지도가 없으면 다 만든 뒤 지도책으로
+    const p2 = prov2d();
+    if (p2 === cur2d) nvSync();
+    else if (p2) open2d({ lat: state.lat, lon: state.lon }, true).then(() => nvSync());
+    else pendingAtlas = true;
+  }
   locRegion();
   $('where').textContent = `${state.placeName ? state.placeName + ' · ' : ''}${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · ${state.size} m`;
   $('export').disabled = $('export-pdf').disabled = $('export-png').disabled = $('export-jpg').disabled = true;
@@ -337,6 +348,7 @@ async function generate({ keepCamera = false } = {}) {
     vec = await vp;
     if (token !== buildToken) return;
     buildBuildings();
+    if (pendingAtlas) { pendingAtlas = false; if (nvActive) fallbackToAtlas('이곳은 네이버 지도가 자세히 보여 주지 않는 곳이라(구글 키도 없음) 2D를 지도책 모양으로 보여 드려요.'); }
     // 건물 원본 윤곽(OSM)으로 모양 다듬기 — 뒤에서 받아 오고, 오면 건물만 다시 만든다 (넓은 구역은 자료가 너무 커서 생략)
     if (vec && state.size <= 1500) {
       osmBuildingOutlines(frame, signal).then((outlines) => {
@@ -1262,13 +1274,15 @@ let cur2d = null; // 지금 보이는 2D 지도: 'google' | 'naver'
 const PROV_PREF = 'rea3d.map2d';
 function naver2dOk() { return !nvFailed && !!(statusCache.naverPano && statusCache.naverClientId); }
 function google2dOk() { return !gFailed && !!statusCache.googleMapsKey; }
-function map2dOk() { return google2dOk() || naver2dOk(); }
+function map2dOk() { return !!prov2d(); }
+let pendingAtlas = false;
 /** 쓸 2D 지도: 고른 것이 되면 그것, 아니면 되는 것 (구글 먼저) */
 function prov2d() {
+  const nv = naver2dOk() && inKorea(state.lat, state.lon); // 네이버는 한국 밖을 자세히 보여 주지 않는다
   const want = localStorage.getItem(PROV_PREF);
-  if (want === 'naver' && naver2dOk()) return 'naver';
+  if (want === 'naver' && nv) return 'naver';
   if (want === 'google' && google2dOk()) return 'google';
-  return google2dOk() ? 'google' : naver2dOk() ? 'naver' : null;
+  return google2dOk() ? 'google' : nv ? 'naver' : null;
 }
 function flat2d() { return state.bmode === '2d' && !nvActive; }
 function nvZoom() {
@@ -1325,15 +1339,17 @@ async function showNaver2D(on, quiet) {
   const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
   await open2d(c, quiet);
 }
+/** 쓸 2D 지도가 없으면 예전 지도책(납작한 윤곽)으로 */
+function fallbackToAtlas(msg) {
+  nvActive = false; cur2d = null;
+  document.body.classList.remove('nv2d'); $('nv2d').hidden = true;
+  state.bmode = '3d'; setBuildingMode('2d', true);
+  if (msg) setStatus(msg);
+}
 /** 고른 2D 지도를 띄운다. 실패하면 다른 지도로, 그것도 안 되면 지도책으로 */
 async function open2d(c, quiet) {
   const prov = prov2d();
-  if (!prov) {
-    nvActive = false; cur2d = null;
-    document.body.classList.remove('nv2d'); $('nv2d').hidden = true;
-    state.bmode = '3d'; setBuildingMode('2d', true);
-    return;
-  }
+  if (!prov) { fallbackToAtlas(); return; }
   cur2d = prov;
   $('nv2d-map').hidden = prov !== 'naver';
   $('g2d-map').hidden = prov !== 'google';
@@ -1351,7 +1367,7 @@ async function open2d(c, quiet) {
 function syncProvUi() {
   const sel = $('map2d-prov');
   sel.querySelector('[value="google"]').disabled = !google2dOk();
-  sel.querySelector('[value="naver"]').disabled = !naver2dOk();
+  sel.querySelector('[value="naver"]').disabled = !(naver2dOk() && inKorea(state.lat, state.lon));
   sel.value = cur2d || prov2d() || 'naver';
   $('nv2d-street').closest('label').title = cur2d === 'google'
     ? '거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 구글 거리뷰를 엽니다'
@@ -1503,7 +1519,7 @@ async function openPoi(p) {
 
 // ── 위치 지도(나침반 왼쪽): 화면 가운데(비행 중이면 기체)와 바라보는 방향을 작은 지도에 ──
 // 네이버 키가 있으면 네이버 지도, 없으면 지금 구역의 지면 그림 위에 그린다. 누르면 3D 화면을 그곳으로 옮긴다.
-let locMap = null, locMark = null, locRect = null, locLoading = false, locLast = 0, locKey = '';
+let locMap = null, locMark = null, locRect = null, locLoading = false, locLast = 0, locKey = '', locNaver = false;
 const LOC_PREF = 'rea3d.locator';
 function locFocus() { const p = flight?.active ? flight.pos : controls.target; return { x: p.x, z: p.z }; }
 function locZoom() {
@@ -1531,7 +1547,6 @@ async function initLocator() {
   locRect = new N.Rectangle({ map: locMap, bounds: new N.LatLngBounds(new N.LatLng(c.lat, c.lon), new N.LatLng(c.lat, c.lon)), strokeColor: '#e5383b', strokeWeight: 1.5, strokeStyle: 'shortdash', fillOpacity: 0, clickable: false });
   locMark = new N.Marker({ map: locMap, position: new N.LatLng(c.lat, c.lon), clickable: false, icon: { content: locMarkHtml(0, false), anchor: new N.Point(20, 20) } });
   N.Event.addListener(locMap, 'click', (e) => locGo(e.coord.lat(), e.coord.lng()));
-  box.classList.add('naver');
   locRegion();
   placeMyOnNaver(true);
 }
@@ -1539,9 +1554,7 @@ const locBig = () => currentFs?.() === $('locator');
 /** 크게/작게 바뀌면 지도 크기·조작을 맞춘다 */
 function locResize() {
   const box = $('locator'), big = locBig();
-  const cv = $('locator-cv'), n = Math.min(2048, Math.round((big ? Math.min(box.clientWidth, box.clientHeight) : 180) * devicePixelRatio));
-  if (cv.width !== n) { cv.width = cv.height = n; }
-  locKey = '';
+  locKey = ''; // 타일 그림은 다음 그리기 때 상자 크기에 맞춘다
   if (!locMap) return;
   const N = window.naver.maps;
   locMap.setSize(new N.Size(box.clientWidth, box.clientHeight));
@@ -1551,7 +1564,10 @@ function locResize() {
 /** 구역이 바뀌면 테두리·확대 수준을 맞춘다 */
 function locRegion() {
   locKey = '';
-  if (!locMap || !frame) return;
+  // 한국 밖은 네이버 지도가 비어 있으니 지면 그림으로 그린다
+  locNaver = !!locMap && inKorea(state.lat, state.lon);
+  $('locator').classList.toggle('naver', locNaver);
+  if (!locNaver || !frame) return;
   const N = window.naver.maps;
   const sw = frame.toLonLat(-frame.half, frame.half), ne = frame.toLonLat(frame.half, -frame.half);
   locRect.setBounds(new N.LatLngBounds(new N.LatLng(sw.lat, sw.lon), new N.LatLng(ne.lat, ne.lon)));
@@ -1564,10 +1580,10 @@ function updateLocator(hdg) {
   if (now - locLast < 120) return;
   locLast = now;
   const c = locFocus(), fly = !!flight?.active;
-  const key = `${c.x.toFixed(0)}|${c.z.toFixed(0)}|${hdg.toFixed(0)}|${fly}|${state.lat}|${state.lon}|${state.size}|${groundTex?.id}`;
+  const key = `${c.x.toFixed(0)}|${c.z.toFixed(0)}|${hdg.toFixed(0)}|${fly}|${state.lat}|${state.lon}|${state.size}|${state.ground}|${box.clientWidth}x${box.clientHeight}`;
   if (key === locKey) return;
   locKey = key;
-  if (locMap) {
+  if (locNaver) {
     const N = window.naver.maps, ll = frame.toLonLat(c.x, c.z), pos = new N.LatLng(ll.lat, ll.lon);
     locMark.setPosition(pos);
     locMark.setIcon({ content: locMarkHtml(hdg, fly), anchor: new N.Point(20, 20) });
@@ -1575,25 +1591,90 @@ function updateLocator(hdg) {
     if (!locBig() || !locMap.getBounds().hasLatLng(pos)) locMap.setCenter(pos);
     return;
   }
-  // 키가 없을 때: 지금 구역의 지면 그림 + 위치 표시
-  const cv = $('locator-cv'), g = cv.getContext('2d'), W = cv.width, K = W / 360; // K: 그림 크기 비율
-  g.fillStyle = '#cfd8dc'; g.fillRect(0, 0, W, W);
-  const img = groundTex?.image;
-  if (img?.width) g.drawImage(img, 0, 0, W, W);
-  const px = (c.x / frame.size + 0.5) * W, pz = (c.z / frame.size + 0.5) * W;
-  const col = fly ? '#ff8f1f' : '#7c4dff', a = THREE.MathUtils.degToRad(hdg);
-  g.save(); g.translate(px, pz); g.rotate(a);
-  g.scale(K, K); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 44, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); g.closePath();
-  g.fillStyle = col + '73'; g.fill();
-  g.beginPath(); g.arc(0, 0, 12, 0, Math.PI * 2); g.fillStyle = col; g.fill(); g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke();
-  g.restore();
-  if (myLoc.lat != null) {
-    const m = frame.toLocal(myLoc.lon, myLoc.lat);
-    if (frame.contains(m.x, m.z)) {
-      const mx = (m.x / frame.size + 0.5) * W, mz = (m.z / frame.size + 0.5) * W;
-      g.beginPath(); g.arc(mx, mz, 11 * K, 0, Math.PI * 2); g.fillStyle = '#2B7BD6'; g.fill(); g.lineWidth = 5 * K; g.strokeStyle = '#fff'; g.stroke();
+  drawLocTiles(c, hdg, fly);
+}
+// ── 네이버 지도를 못 쓸 때(한국 밖·키 없음): 지도 타일을 화면 해상도에 맞춰 직접 받아 또렷하게 그린다 ──
+// 지면이 위성지도면 Esri 위성 사진, 일반지도면 OpenStreetMap 지도. 구역 밖 주변도 보인다.
+const locTiles = new Map(); // url → Image
+let locView = null;         // 마지막으로 그린 화면: 클릭 위치 → 경위도 계산에 쓴다
+const TILE = 256, mercX = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
+const mercY = (lat, z) => { const r = THREE.MathUtils.degToRad(lat); return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILE * 2 ** z; };
+const unMercLon = (x, z) => x / (TILE * 2 ** z) * 360 - 180;
+const unMercLat = (y, z) => THREE.MathUtils.radToDeg(Math.atan(Math.sinh(Math.PI * (1 - 2 * y / (TILE * 2 ** z)))));
+// 위성은 3D 지면과 같은 Esri, 일반 지도는 OpenStreetMap 기본 타일(중국 등 해외도 자세함, 키 없음 · 적은 양만 쓴다).
+// 다크는 같은 OSM 그림을 뒤집어 어둡게. maxZ보다 더 당기면 그 단계 그림을 키워 그린다
+const LOC_SRC = {
+  photo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, maxZ: 19, credit: '© Esri' },
+  map: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap' },
+  dark: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap', filter: 'invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9)' },
+};
+const locSrc = () => LOC_SRC[state.ground] || LOC_SRC.map;
+function locTileUrl(z, x, y) { return locSrc().url(z, x, y); }
+function locTile(url) {
+  let im = locTiles.get(url);
+  if (!im) {
+    im = new Image();
+    im.onload = () => { locKey = ''; };          // 다 오면 다시 그린다
+    im.onerror = () => { im.failed = true; };
+    im.src = url;
+    locTiles.set(url, im);
+    if (locTiles.size > 400) locTiles.delete(locTiles.keys().next().value);
+  }
+  return im;
+}
+function drawLocTiles(c, hdg, fly) {
+  const cv = $('locator-cv'), box = $('locator');
+  const W = Math.max(1, Math.round(box.clientWidth * devicePixelRatio)), H = Math.max(1, Math.round(box.clientHeight * devicePixelRatio));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.fillStyle = state.ground === 'dark' ? '#1d2327' : '#dfe4e6'; g.fillRect(0, 0, W, H);
+  // 기기 픽셀 기준 확대 수준: 짧은 변에 구역이 다 들어오게. 정수 단계 위로 받아 줄여 그리면 또렷하다
+  const center = frame.toLonLat(c.x, c.z);
+  const zf = THREE.MathUtils.clamp(Math.log2(156543.03 * Math.cos(THREE.MathUtils.degToRad(center.lat)) * Math.min(W, H) / (state.size * 1.1)), 2, 19);
+  const z = Math.min(locSrc().maxZ, Math.ceil(zf - 0.05)), k = 2 ** (zf - z);
+  const cx = mercX(center.lon, z), cy = mercY(center.lat, z);
+  locView = { cx, cy, z, k, W, H };
+  const x0 = cx - W / 2 / k, y0 = cy - H / 2 / k, x1 = cx + W / 2 / k, y1 = cy + H / 2 / k, n = 2 ** z;
+  g.imageSmoothingQuality = 'high';
+  g.filter = locSrc().filter || 'none';
+  for (let ty = Math.floor(y0 / TILE); ty <= Math.floor(y1 / TILE); ty++) {
+    if (ty < 0 || ty >= n) continue;
+    for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++) {
+      const wx = ((tx % n) + n) % n, dx = (tx * TILE - x0) * k, dy = (ty * TILE - y0) * k, ds = TILE * k + 0.5;
+      const im = locTile(locTileUrl(z, wx, ty));
+      if (im.complete && im.naturalWidth) { g.drawImage(im, dx, dy, ds, ds); continue; }
+      // 아직 안 왔거나 없는 타일: 한두 단계 위(덜 자세한) 그림의 같은 부분을 키워 채운다
+      for (let d = 1; d <= 3 && z - d >= 0; d++) {
+        const p = locTile(locTileUrl(z - d, wx >> d, ty >> d));
+        if (!(p.complete && p.naturalWidth)) continue;
+        const sub = TILE / 2 ** d;
+        g.drawImage(p, (wx - ((wx >> d) << d)) * sub, (ty - ((ty >> d) << d)) * sub, sub, sub, dx, dy, ds, ds);
+        break;
+      }
     }
   }
+  g.filter = 'none';
+  const toPx = (lat, lon) => [(mercX(lon, z) - x0) * k, (mercY(lat, z) - y0) * k];
+  const D = devicePixelRatio;
+  // 3D 구역 테두리
+  const b = regionSWNE(), [ax, ay] = toPx(b.north, b.west), [bx, by] = toPx(b.south, b.east);
+  g.setLineDash([6 * D, 4 * D]); g.lineWidth = 1.5 * D; g.strokeStyle = '#e5383b'; g.strokeRect(ax, ay, bx - ax, by - ay); g.setLineDash([]);
+  // 지금 보는 곳(보라)·기체(주황)와 방향
+  const [px, py] = toPx(center.lat, center.lon), col = fly ? '#ff8f1f' : '#7c4dff';
+  g.save(); g.translate(px, py); g.rotate(THREE.MathUtils.degToRad(hdg)); g.scale(D, D);
+  g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 19, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); g.closePath(); g.fillStyle = col + '73'; g.fill();
+  g.beginPath(); g.arc(0, 0, 6, 0, Math.PI * 2); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+  g.restore();
+  // 내 위치(파랑)
+  if (myLoc.lat != null) {
+    const [mx, my] = toPx(myLoc.lat, myLoc.lon);
+    g.beginPath(); g.arc(mx, my, 7 * D, 0, Math.PI * 2); g.fillStyle = '#2B7BD6'; g.fill(); g.lineWidth = 3 * D; g.strokeStyle = '#fff'; g.stroke();
+  }
+  // 출처(지도 타일 이용 조건)
+  g.font = `${9 * D}px sans-serif`; g.textAlign = 'right'; g.textBaseline = 'bottom';
+  const credit = locSrc().credit;
+  g.fillStyle = '#fffc'; const tw = g.measureText(credit).width; g.fillRect(W - tw - 6 * D, H - 13 * D, tw + 6 * D, 13 * D);
+  g.fillStyle = '#333'; g.fillText(credit, W - 3 * D, H - 2 * D);
 }
 /** 위치 지도를 누른 곳으로 3D 화면을 옮긴다(구역 밖이면 그곳에 새로 만든다) */
 function locGo(lat, lon) {
@@ -1605,10 +1686,10 @@ function locGo(lat, lon) {
 }
 $('locator-cv').addEventListener('click', (e) => {
   if (!frame) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  const x = ((e.clientX - r.left) / r.width - 0.5) * frame.size, z = ((e.clientY - r.top) / r.height - 0.5) * frame.size;
-  const ll = frame.toLonLat(x, z);
-  locGo(ll.lat, ll.lon);
+  const r = e.currentTarget.getBoundingClientRect(), v = locView;
+  if (!v) return;
+  const wx = v.cx + ((e.clientX - r.left) / r.width * v.W - v.W / 2) / v.k, wy = v.cy + ((e.clientY - r.top) / r.height * v.H - v.H / 2) / v.k;
+  locGo(unMercLat(wy, v.z), unMercLon(wx, v.z));
 });
 $('locator-full').addEventListener('click', (e) => { e.stopPropagation(); toggleFullscreen($('locator')); e.currentTarget.blur(); });
 $('locator-toggle').addEventListener('click', (e) => {
