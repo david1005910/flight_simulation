@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/subway?name=ERRCASE"
+
+[response]
+status = 500
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/medical?lat=37.5665&lon=126.978"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

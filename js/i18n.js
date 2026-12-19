@@ -27,7 +27,7 @@ const D = {
   'lang.local': ['현지어', 'Local', '現地語', '当地语言', 'Locale', 'Local', 'Lokal'],
   'buildings.show': ['건물 시설물 표시', 'Buildings', '建物の表示', '建筑显示', 'Bâtiments', 'Edificios', 'Gebäude'],
   'bmode.3d': ['3D 입체', '3D', '3D 立体', '3D 立体', '3D', '3D', '3D'],
-  'bmode.2d': ['2D 지도책', '2D atlas', '2D 地図帳', '2D 地图册', '2D atlas', '2D atlas', '2D Atlas'],
+  'bmode.2d': ['2D 지도', '2D map', '2D 地図', '2D 地图', 'Carte 2D', 'Mapa 2D', '2D-Karte'],
   'bmode.off': ['끄기', 'Off', 'オフ', '关闭', 'Masqués', 'Ocultos', 'Aus'],
   'memo.show': ['핀 메모 표시', 'Show pin memos', 'ピンメモを表示', '显示图钉备忘', 'Afficher les notes', 'Mostrar notas', 'Notizen anzeigen'],
   'mark.numbers': ['건물 색 번호 표시', 'Show colored building numbers', '色付き建物の番号', '显示着色建筑编号', 'Numéros des bâtiments colorés', 'Números de edificios coloreados', 'Nummern gefärbter Gebäude'],

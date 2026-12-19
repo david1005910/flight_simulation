@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/overpass?q=%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bnode%5B%22railway%22%3D%22station%22%5D%2837.5%2C126.9%2C37.6%2C127.0%29%3Bout%3B"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

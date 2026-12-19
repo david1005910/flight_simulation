@@ -28,7 +28,7 @@ function personTexture() {
 }
 
 export class StreetView {
-  /** opts: { scene, el: {panel, pano, msg, addr, links}, keyId(), frame(), heightAt(x,z), onMove(lat,lon,pov), extLinks(lat,lon) } */
+  /** opts: { scene, el: {panel, pano, msg, addr, links, mini}, keyId(), frame(), heightAt(x,z), onMove(lat,lon,pov), extLinks(lat,lon) } */
   constructor(opts) {
     Object.assign(this, opts);
     this.pano = null;
@@ -80,6 +80,7 @@ export class StreetView {
         this.syncPov();
         this.place();
         this.renderLinks();
+        this.updateMini(true);
         this.onMove?.(this.pos.lat, this.pos.lon, this.pov, 'move');
       });
       N.Event.addListener(this.pano, 'pov_changed', () => {
@@ -87,13 +88,40 @@ export class StreetView {
         if (!v) return;
         this.pov = { pan: v.pan, tilt: v.tilt, fov: v.fov };
         this.aim();
+        this.updateMini(false);
         this.onMove?.(this.pos.lat, this.pos.lon, this.pov, 'pov');
       });
     } else {
       this.pano.setPosition(ll);
       if (pov) this.pano.setPov(this.pov);
     }
+    this.makeMini(N, ll);
     this.fit();
+  }
+
+  /** 네이버 거리뷰처럼 왼쪽 아래 작은 지도: 거리뷰가 있는 길(파란 선), 서 있는 곳과 바라보는 방향. 누르면 그 자리로 옮긴다 */
+  makeMini(N, ll) {
+    const el = this.el.mini;
+    if (!el || this.mini) { this.updateMini(true); return; }
+    this.mini = new N.Map(el, {
+      center: ll, zoom: 17, minZoom: 10, size: new N.Size(el.clientWidth || 240, el.clientHeight || 180),
+      mapDataControl: false, scaleControl: false, zoomControl: false, logoControlOptions: { position: N.Position.BOTTOM_LEFT },
+    });
+    new N.StreetLayer().setMap(this.mini);
+    this.miniMarker = new N.Marker({ map: this.mini, position: ll, clickable: false, icon: { content: this.markerHtml(), anchor: new N.Point(22, 22) } });
+    N.Event.addListener(this.mini, 'click', (e) => this.pano?.setPosition(e.coord));
+  }
+  markerHtml() {
+    return `<div class="sv-mk" style="transform:rotate(${Math.round(this.pov.pan || 0)}deg)"><svg viewBox="-22 -22 44 44" width="44" height="44">`
+      + '<path d="M0,0 L-13,-17 A21,21 0 0 1 13,-17 Z" fill="#2db400" fill-opacity=".45"/>'
+      + '<circle r="7" fill="#2db400" stroke="#fff" stroke-width="3"/></svg></div>';
+  }
+  updateMini(recenter) {
+    if (!this.mini || !this.pos) return;
+    const N = window.naver.maps, ll = new N.LatLng(this.pos.lat, this.pos.lon);
+    this.miniMarker.setPosition(ll);
+    this.miniMarker.setIcon({ content: this.markerHtml(), anchor: new N.Point(22, 22) });
+    if (recenter) this.mini.setCenter(ll);
   }
 
   syncPov() {
@@ -108,9 +136,17 @@ export class StreetView {
 
   size() {
     const N = window.naver.maps;
-    return new N.Size(Math.max(200, this.el.pano.clientWidth || 600), Math.max(150, this.el.pano.clientHeight || 300));
+    const box = this.el.pano.parentElement; // 네이버가 파노라마 칸에 px 크기를 박아 두므로 바깥 칸 크기로 잰다
+    return new N.Size(Math.max(200, box.clientWidth || 600), Math.max(150, box.clientHeight || 300));
   }
-  fit() { if (this.pano && this.isOpen) requestAnimationFrame(() => this.pano.setSize(this.size())); }
+  fit() {
+    if (!this.isOpen) return;
+    requestAnimationFrame(() => {
+      this.pano?.setSize(this.size());
+      const m = this.el.mini?.parentElement;
+      if (this.mini && m) { this.mini.setSize(new window.naver.maps.Size(m.clientWidth || 240, m.clientHeight || 180)); this.updateMini(true); }
+    });
+  }
 
   message(text) { this.el.msg.textContent = text; this.el.msg.hidden = !text; }
 

@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/geocode?q=%EB%82%A8%EC%82%B0+%ED%83%80%EC%9B%8C"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/register?lat=37.3&lon=126.9"
+
+[response]
+status = 502
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

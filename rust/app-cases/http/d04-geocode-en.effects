@@ -1,0 +1,11 @@
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&query=Seoul+Tower&type=place&format=json&key=TEST-VWORLD-KEY
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&query=Seoul+Tower&type=district&format=json&key=TEST-VWORLD-KEY&category=L4
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&query=Seoul+Tower&type=address&format=json&key=TEST-VWORLD-KEY&category=road
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&query=Seoul+Tower&type=address&format=json&key=TEST-VWORLD-KEY&category=parcel
+http GET http://sink/photon.komoot.io/api//~q=Seoul+Tower&limit=10&lat=35&lon=129
+http GET http://sink/ko.wikipedia.org/w/api.php/~action=query&format=json&generator=search&gsrsearch=Seoul+Tower&gsrlimit=5&prop=coordinates&colimit=5&redirects=1
+http GET http://sink/en.wikipedia.org/w/api.php/~action=query&format=json&generator=search&gsrsearch=Seoul+Tower&gsrlimit=5&prop=coordinates&colimit=5&redirects=1
+http GET http://sink/nominatim.openstreetmap.org/search/~format=jsonv2&limit=10&accept-language=ko&q=Seoul+Tower
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}

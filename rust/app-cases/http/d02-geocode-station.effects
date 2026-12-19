@@ -1,0 +1,7 @@
+http GET http://sink/photon.komoot.io/api//~q=%EC%84%9C%EC%9A%B8%EC%97%AD&limit=10&lat=37.55&lon=126.97
+http GET http://sink/ko.wikipedia.org/w/api.php/~action=query&format=json&generator=search&gsrsearch=%EC%84%9C%EC%9A%B8%EC%97%AD&gsrlimit=5&prop=coordinates&colimit=5&redirects=1
+http GET http://sink/photon.komoot.io/api//~q=%EC%84%9C%EC%9A%B8%EC%97%AD&limit=10&lat=37.55&lon=126.97&osm_tag=railway
+http GET http://sink/nominatim.openstreetmap.org/search/~format=jsonv2&limit=10&accept-language=ko&q=%EC%84%9C%EC%9A%B8%EC%97%AD
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}

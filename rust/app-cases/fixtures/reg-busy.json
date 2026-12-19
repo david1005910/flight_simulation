@@ -1,0 +1,1 @@
+{"response": {"header": {"resultCode": "99", "resultMsg": "ResourceLimit: connection pool exhausted"}, "body": {"items": {"item": []}, "totalCount": 1}}}

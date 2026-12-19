@@ -1,0 +1,66 @@
+{
+  "unit": "server/core.mjs",
+  "files": 1,
+  "fingerprint": "259cf40bf43c4913",
+  "file_sha256": {
+    "server/core.mjs": "a8336524f1fb4d42121de3bd7fce63a58804920bb4ec6725b73fa34ba56f356b"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Seoul"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "C.UTF-8"
+  },
+  "cases": 5173,
+  "cases_hash": "0bf7e439e435015f",
+  "coverage": {
+    "lines": 424,
+    "reached": 424,
+    "files": [
+      {
+        "file": "server/core.mjs",
+        "lines": 424,
+        "reached": 424,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 5173,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "ran": [
+    "server/core.mjs"
+  ],
+  "runtime": {
+    "program": "node",
+    "version": "v26.8.1",
+    "v8": "14.6.202.34-node.28",
+    "icu": "78.3",
+    "unicode": "17.0",
+    "tz": "2026c",
+    "cldr": "48.0",
+    "intl_locale": "en-US"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/core-rs",
+      "--inputs",
+      "rust/core-rs/inputs/inputs.jsonl"
+    ],
+    "cwd": "../.."
+  }
+}

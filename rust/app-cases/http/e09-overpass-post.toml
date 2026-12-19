@@ -1,0 +1,12 @@
+[request]
+method = "POST"
+path = "/api/overpass?q=%5Bout%3Ajson%5D%3Bway%281%29%3Bout%3B"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

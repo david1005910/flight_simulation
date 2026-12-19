@@ -10,3 +10,14 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# 데스크톱 앱 빌드 결과물
+release/
+
+# Rust 이전
+rust/app/target/
+rust/.testdata/
+src-tauri/target/
+src-tauri/gen/
+rust/core-rs/target/
+rust/core-rs/*.node

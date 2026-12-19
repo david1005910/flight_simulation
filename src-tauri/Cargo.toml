@@ -1,0 +1,24 @@
+[package]
+name = "map3d-studio"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Map3D Studio desktop app (Tauri): runs the Rust server and opens it in a window"
+rust-version = "1.97"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["devtools"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+map3d-server = { path = "../rust/app" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

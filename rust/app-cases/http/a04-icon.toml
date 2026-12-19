@@ -1,0 +1,11 @@
+[request]
+method = "GET"
+path = "/icons/icon.svg"
+
+[response]
+status = 200
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-type = "image/svg+xml"

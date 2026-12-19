@@ -1,0 +1,448 @@
+{
+  "schema": "rust-anything/app-cases@1",
+  "name": "server",
+  "run": [
+    "node",
+    "server.mjs"
+  ],
+  "normalize": [
+    "timestamps"
+  ],
+  "timeout_secs": 300,
+  "http": {},
+  "effects": {
+    "http": true,
+    "env": {
+      "MAP3D_UPSTREAM": "http-url"
+    },
+    "http_responses": [
+      {
+        "method": "GET",
+        "path": "/*ZZNONE*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{}"
+      },
+      {
+        "method": "GET",
+        "path": "/*ZZ500*",
+        "status": 500,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "internal error page"
+      },
+      {
+        "method": "GET",
+        "path": "/*ZZHTML*",
+        "status": 200,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "<html>not json</html>"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/search*type=place*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"OK\", \"result\": {\"items\": [{\"title\": \"서울역\", \"category\": \"교통시설>철도시설>기차역\", \"address\": {\"road\": \"서울특별시 용산구 한강대로 405\", \"parcel\": \"서울특별시 용산구 동자동 43-205\"}, \"point\": {\"x\": \"126.970833\", \"y\": \"37.554722\"}}, {\"title\": \"서울역 버스환승센터\", \"category\": \"교통시설>버스>버스정류장\", \"address\": {\"road\": \"서울특별시 중구 한강대로 410\"}, \"point\": {\"x\": \"126.9722\", \"y\": \"37.5558\"}}, {\"title\": \"서울역 롯데마트\", \"category\": \"쇼핑>대형마트\", \"address\": {\"parcel\": \"서울특별시 중구 봉래동2가 122\"}, \"point\": {\"x\": \"126.9701\", \"y\": \"37.5562\"}}, {\"title\": \"좌표없음\", \"category\": \"기타\", \"address\": {}, \"point\": {}}]}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/search*type=district*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"OK\", \"result\": {\"items\": [{\"title\": \"서울특별시 중구 회현동\", \"point\": {\"x\": \"126.98\", \"y\": \"37.557\"}}]}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/search*category=road*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"OK\", \"result\": {\"items\": [{\"address\": {\"road\": \"서울특별시 중구 세종대로 110\", \"bldnm\": \"서울특별시청\"}, \"point\": {\"x\": \"126.978388\", \"y\": \"37.566610\"}}]}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/search*category=parcel*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"NOT_FOUND\"}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/address*point=126.1%2C33.1*",
+        "status": 500,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "vworld down"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/address*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"OK\", \"result\": [{\"type\": \"road\", \"text\": \"서울특별시 중구 세종대로 110\"}, {\"type\": \"parcel\", \"text\": \"서울특별시 중구 태평로1가 31\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/data*POINT%28126.9+37.1%29*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"status\": \"NOT_FOUND\", \"result\": {\"featureCollection\": {\"features\": []}}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/data*POINT%28126.9+37.2%29*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"result\": {\"featureCollection\": {\"features\": [{\"properties\": {\"pnu\": \"4113510900100010000\", \"addr\": \"경기도 성남시 분당구 정자동 1\"}}]}}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/data*POINT%28126.9+37.3%29*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"result\": {\"featureCollection\": {\"features\": [{\"properties\": {\"pnu\": \"2611010100200010001\", \"addr\": \"부산광역시 중구 중앙동1가 산1-1\"}}]}}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/data*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"result\": {\"featureCollection\": {\"features\": [{\"properties\": {\"pnu\": \"1114010300100310000\", \"addr\": \"서울특별시 중구 태평로1가 31\"}}]}}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/wmts/*/Base/17/*",
+        "status": 302
+      },
+      {
+        "method": "GET",
+        "path": "/api.vworld.kr/req/wmts/*",
+        "status": 200,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "PNG fake"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo*sigunguCd=41135*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"22\", \"resultMsg\": \"LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR\"}, \"body\": {\"items\": {\"item\": []}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo*sigunguCd=26110*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"99\", \"resultMsg\": \"ResourceLimit: connection pool exhausted\"}, \"body\": {\"items\": {\"item\": []}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"00\", \"resultMsg\": \"NORMAL SERVICE.\"}, \"body\": {\"items\": {\"item\": {\"bldNm\": \"서울특별시청 \", \"dongNm\": \" \", \"mainPurpsCdNm\": \"업무시설\", \"etcPurps\": \"청사\", \"grndFlrCnt\": \"13\", \"ugrndFlrCnt\": \"5\", \"heit\": \"68.6\", \"totArea\": \"90787.3\", \"useAprDay\": \"20120831\", \"strctCdNm\": \"철골철근콘크리트구조\", \"platPlc\": \"서울특별시 중구 태평로1가 31번지\"}}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551011/KorService2/locationBasedList2*contentTypeId=15*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"0000\", \"resultMsg\": \"OK\"}, \"body\": {\"items\": \"\"}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551011/KorService2/locationBasedList2*mapY=35.1*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"30\", \"resultMsg\": \"SERVICE_KEY_IS_NOT_REGISTERED_ERROR\"}, \"body\": {\"items\": {\"item\": []}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551011/KorService2/locationBasedList2*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"00\", \"resultMsg\": \"NORMAL SERVICE.\"}, \"body\": {\"items\": {\"item\": [{\"contentid\": \"126508\", \"contenttypeid\": \"12\", \"title\": \"경복궁\", \"mapx\": \"126.9770162\", \"mapy\": \"37.5788407\", \"addr1\": \"서울특별시 종로구 사직로 161\", \"addr2\": \"\", \"tel\": \"02-3700-3900\", \"firstimage\": \"http://tong.visitkorea.or.kr/a.jpg\", \"firstimage2\": \"http://tong.visitkorea.or.kr/a_s.jpg\", \"dist\": \"850.5\"}, {\"contentid\": \"264337\", \"contenttypeid\": \"39\", \"title\": \"토속촌\", \"mapx\": \"126.9706\", \"mapy\": \"37.5778\", \"addr1\": \"서울특별시 종로구 자하문로5길 5\", \"addr2\": \"(체부동)\", \"tel\": \"\", \"firstimage\": \"\", \"firstimage2\": \"http://tong.visitkorea.or.kr/b_s.jpg\", \"dist\": \"120.2\"}, {\"contentid\": \"999\", \"contenttypeid\": \"77\", \"title\": \"좌표없음\", \"mapx\": \"\", \"mapy\": \"x\", \"dist\": \"5\"}]}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551011/KorService2/detailImage2*contentId=126508*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"00\", \"resultMsg\": \"NORMAL SERVICE.\"}, \"body\": {\"items\": {\"item\": [{\"originimgurl\": \"http://tong.visitkorea.or.kr/a.jpg\", \"smallimageurl\": \"http://tong.visitkorea.or.kr/a_s.jpg\"}, {\"originimgurl\": \"https://tong.visitkorea.or.kr/c.jpg\", \"smallimageurl\": \"\"}]}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551011/KorService2/detailImage2*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"0000\"}, \"body\": {\"items\": \"\"}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B553077/api/open/sdsc2/storeListInRadius*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"header\": {\"resultCode\": \"00\"}, \"body\": {\"items\": [{\"bizesId\": \"MA0101\", \"bizesNm\": \"스타벅스\", \"brchNm\": \"시청점\", \"indsLclsNm\": \"음식\", \"indsMclsNm\": \"비알코올\", \"indsSclsNm\": \"카페\", \"lat\": \"37.5665\", \"lon\": \"126.978\", \"rdnmAdr\": \"서울 중구 세종대로 110\", \"flrNo\": \"1\"}, {\"bizesId\": \"MA0102\", \"bizesNm\": \"김밥천국\", \"brchNm\": \"\", \"indsLclsNm\": \"음식\", \"indsMclsNm\": \"분식\", \"indsSclsNm\": \"김밥\", \"lat\": \"37.5661\", \"lon\": \"126.9771\", \"lnoAdr\": \"서울 중구 태평로1가 12\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551182/pharmacyInfoService/getParmacyBasisList*radius=999*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"99\", \"resultMsg\": \"pool busy\"}, \"body\": {\"items\": {\"item\": []}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551182/pharmacyInfoService/getParmacyBasisList*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"00\", \"resultMsg\": \"NORMAL SERVICE.\"}, \"body\": {\"items\": {\"item\": [{\"ykiho\": \"P1\", \"yadmNm\": \"시청약국\", \"YPos\": \"37.566\", \"XPos\": \"126.977\", \"addr\": \"서울 중구\", \"telno\": \"02-1\"}]}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList*radius=888*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"99\", \"resultMsg\": \"ResourceLimit\"}, \"body\": {\"items\": {\"item\": []}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"response\": {\"header\": {\"resultCode\": \"00\", \"resultMsg\": \"NORMAL SERVICE.\"}, \"body\": {\"items\": {\"item\": [{\"ykiho\": \"H1\", \"yadmNm\": \"서울대학교병원\", \"clCdNm\": \"상급종합\", \"YPos\": \"37.5797\", \"XPos\": \"126.9990\", \"addr\": \"서울 종로구 대학로 101\", \"telno\": \"1588-5700\", \"hospUrl\": \"http://www.snuh.org\", \"drTotCnt\": \"1500\"}, {\"ykiho\": \"H2\", \"yadmNm\": \"미소치과의원\", \"clCdNm\": \"치과의원\", \"YPos\": \"37.566\", \"XPos\": \"126.978\", \"drTotCnt\": \"0\"}, {\"ykiho\": \"H3\", \"yadmNm\": \"경희한의원\", \"clCdNm\": \"한의원\", \"YPos\": \"37.567\", \"XPos\": \"126.979\"}, {\"ykiho\": \"H4\", \"yadmNm\": \"연세내과의원\", \"clCdNm\": \"의원\", \"YPos\": \"37.568\", \"XPos\": \"126.976\"}, {\"ykiho\": \"H5\", \"yadmNm\": \"좌표없음병원\", \"clCdNm\": \"병원\"}]}, \"totalCount\": 1}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/swopenapi.seoul.go.kr/*/%EC%97%86%EB%8A%94",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"errorMessage\": {\"status\": 200, \"code\": \"INFO-200\", \"message\": \"해당하는 데이터가 없습니다.\"}}"
+      },
+      {
+        "method": "GET",
+        "path": "/swopenapi.seoul.go.kr/*/ERRCASE",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"status\": 500, \"code\": \"ERROR-337\", \"message\": \"데이터로딩 오류입니다.\"}"
+      },
+      {
+        "method": "GET",
+        "path": "/swopenapi.seoul.go.kr/*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"errorMessage\": {\"status\": 200, \"code\": \"INFO-000\", \"message\": \"정상 처리되었습니다.\"}, \"realtimeArrivalList\": [{\"subwayId\": \"1002\", \"updnLine\": \"내선\", \"trainLineNm\": \"성수행 - 을지로입구방면\", \"btrainSttus\": \"일반\", \"barvlDt\": \"120\", \"arvlMsg2\": \"2분 후\", \"arvlMsg3\": \"충정로\", \"lstcarAt\": \"0\"}, {\"subwayId\": \"1032\", \"updnLine\": \"상행\", \"trainLineNm\": \"운정중앙행\", \"btrainSttus\": \"급행\", \"barvlDt\": \"0\", \"arvlMsg2\": \"서울역 도착\", \"arvlMsg3\": \"서울역\", \"lstcarAt\": \"1\"}, {\"subwayId\": \"1099\", \"barvlDt\": \"x\"}]}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/stationinfo/getStationByPos*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgHeader\": {\"headerCd\": \"0\"}, \"msgBody\": {\"itemList\": [{\"arsId\": \"02001\", \"stationNm\": \"시청앞\", \"gpsX\": \"126.9779\", \"gpsY\": \"37.5651\"}, {\"arsId\": \"02002\", \"stationNm\": \"좌표없음\", \"gpsX\": \"\", \"gpsY\": \"\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/stationinfo/getStationByUid*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgBody\": {\"itemList\": [{\"rtNm\": \"402\", \"busRouteId\": \"100100063\", \"routeType\": \"3\", \"adirection\": \"광화문\", \"nxtStn\": \"서울역\", \"arrmsg1\": \"3분후[1번째 전]\", \"arrmsg2\": \"12분후[6번째 전]\", \"arrmsgSec1\": \"180\", \"arrmsgSec2\": \"720\", \"busType1\": \"1\", \"busType2\": \"0\", \"congestion1\": \"3\", \"congestion2\": \"0\", \"isLast1\": \"0\", \"plainNo1\": \"서울74사1234\", \"firstTm\": \"0430  \", \"lastTm\": \"20261219223000\", \"term\": \"8\", \"stId\": \"100000001\"}, {\"rtNm\": \"N26\", \"busRouteId\": \"100100500\", \"routeType\": \"x\", \"arrmsg1\": \"출발대기\", \"arrmsg2\": \"운행종료\", \"arrmsgSec1\": \"0\", \"firstTm\": \"\", \"lastTm\": \"abc\", \"isLast1\": \"1\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/busRouteInfo/getRouteInfo*busRouteId=999*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgBody\": {\"itemList\": []}}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/busRouteInfo/getRouteInfo*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgBody\": {\"itemList\": [{\"busRouteNm\": \"402\", \"routeType\": \"3\", \"stStationNm\": \"장지공영차고지\", \"edStationNm\": \"광화문\", \"term\": \"8\", \"firstBusTm\": \"20261219040000\", \"lastBusTm\": \"2230\", \"length\": \"37.5\", \"corpNm\": \"송파상운\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/busRouteInfo/getRoutePath*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgBody\": {\"itemList\": [{\"gpsX\": \"127.12\", \"gpsY\": \"37.48\"}, {\"gpsX\": \"126.97\", \"gpsY\": \"37.57\"}, {\"gpsX\": \"\", \"gpsY\": \"37.5\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/ws.bus.go.kr/api/rest/buspos/getBusPosByRtid*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"msgBody\": {\"itemList\": [{\"vehId\": \"111\", \"plainNo\": \"서울74사1234\", \"gpsX\": \"126.98\", \"gpsY\": \"37.56\", \"busType\": \"1\", \"congetion\": \"4\", \"isFullFlag\": \"0\", \"islastyn\": \"1\", \"stopFlag\": \"1\"}, {\"vehId\": \"112\", \"gpsY\": \"nope\"}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/maps.apigw.ntruss.com/map-direction/v1/driving*goal=127%2C37*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"code\": 1, \"message\": \"출발지와 도착지가 동일합니다. 확인 후 다시 지정해주세요.\"}"
+      },
+      {
+        "method": "GET",
+        "path": "/maps.apigw.ntruss.com/map-direction/v1/driving*goal=128%2C36*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"code\": 2}"
+      },
+      {
+        "method": "GET",
+        "path": "/maps.apigw.ntruss.com/map-direction/v1/driving*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"code\": 0, \"route\": {\"trafast\": [{\"summary\": {\"distance\": 4321, \"duration\": 754321, \"tollFare\": 0}, \"path\": [[126.9707, 37.5547], [126.978, 37.5665]]}]}}"
+      },
+      {
+        "method": "GET",
+        "path": "/maps.apigw.ntruss.com/map-static/*",
+        "status": 200,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "PNG fake"
+      },
+      {
+        "method": "GET",
+        "path": "/nominatim.openstreetmap.org/reverse*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"name\": \"중문관광단지\", \"address\": {\"province\": \"제주특별자치도\", \"city\": \"서귀포시\", \"road\": \"중문관광로\", \"house_number\": \"72\", \"suburb\": \"중문동\", \"neighbourhood\": \"대포동\"}}"
+      },
+      {
+        "method": "GET",
+        "path": "/nominatim.openstreetmap.org/search*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "[{\"name\": \"서울역\", \"display_name\": \"서울역, 한강대로, 동자동, 용산구, 서울특별시, 04320, 대한민국\", \"category\": \"railway\", \"type\": \"station\", \"importance\": 0.62, \"lat\": \"37.5546\", \"lon\": \"126.9706\"}, {\"name\": \"\", \"display_name\": \"서울역 버스환승센터, 한강대로, 서울특별시\", \"category\": \"highway\", \"type\": \"bus_stop\", \"importance\": \"0.1\", \"lat\": \"37.5557\", \"lon\": \"126.9721\"}, {\"name\": \"중구\", \"display_name\": \"중구, 서울특별시, 대한민국\", \"category\": \"boundary\", \"type\": \"administrative\", \"lat\": \"37.5641\", \"lon\": \"126.9979\"}]"
+      },
+      {
+        "method": "GET",
+        "path": "/photon.komoot.io/api/*osm_tag=railway*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"features\": [{\"properties\": {\"name\": \"Seoul Station\", \"osm_key\": \"railway\", \"osm_value\": \"station\", \"city\": \"서울특별시\", \"district\": \"용산구\"}, \"geometry\": {\"coordinates\": [126.9707, 37.5548]}}]}"
+      },
+      {
+        "method": "GET",
+        "path": "/photon.komoot.io/api/*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"features\": [{\"properties\": {\"name\": \"서울역\", \"osm_key\": \"railway\", \"osm_value\": \"station\", \"city\": \"서울특별시\", \"district\": \"용산구\", \"street\": \"한강대로\", \"housenumber\": \"405\"}, \"geometry\": {\"coordinates\": [126.97066, 37.55465]}}, {\"properties\": {\"osm_key\": \"building\", \"osm_value\": \"yes\", \"state\": \"경기도\", \"street\": \"서울로\", \"housenumber\": \"3\"}, \"geometry\": {\"coordinates\": [127.1, 37.3]}}, {\"properties\": {\"name\": \"남산서울타워\", \"osm_key\": \"man_made\", \"osm_value\": \"tower\", \"city\": \"서울특별시\"}, \"geometry\": {\"coordinates\": [126.98815, 37.55117]}}]}"
+      },
+      {
+        "method": "GET",
+        "path": "/ko.wikipedia.org/w/api.php*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"query\": {\"pages\": {\"2\": {\"index\": 2, \"title\": \"서울역 (경의선)\", \"coordinates\": [{\"lat\": 37.5568, \"lon\": 126.9719}]}, \"1\": {\"index\": 1, \"title\": \"서울역\", \"coordinates\": [{\"lat\": 37.5547, \"lon\": 126.9707}]}, \"3\": {\"index\": 3, \"title\": \"좌표없는 문서\"}}}}"
+      },
+      {
+        "method": "GET",
+        "path": "/en.wikipedia.org/w/api.php*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"query\": {\"pages\": {\"9\": {\"index\": 1, \"title\": \"N Seoul Tower\", \"coordinates\": [{\"lat\": 37.5512, \"lon\": 126.9882}]}}}}"
+      },
+      {
+        "method": "POST",
+        "path": "/overpass-api.de/*",
+        "status": 504,
+        "content_type": "text/plain; charset=utf-8",
+        "body": "<html>Gateway Timeout</html>"
+      },
+      {
+        "method": "POST",
+        "path": "/overpass.private.coffee/*",
+        "status": 200,
+        "content_type": "application/json",
+        "body": "{\"version\": 0.6, \"elements\": [{\"type\": \"node\", \"id\": 1, \"lat\": 37.55, \"lon\": 126.97, \"tags\": {\"railway\": \"station\", \"name\": \"서울역\"}}]}"
+      }
+    ],
+    "db_reset": "rm -rf \"/Users/david/Documents/3D_map_REA/rust/.testdata\"",
+    "db_dump": "cat \"/Users/david/Documents/3D_map_REA/rust/.testdata\"/visitors.json \"/Users/david/Documents/3D_map_REA/rust/.testdata\"/feedback.jsonl 2>/dev/null; true"
+  },
+  "recorded": [
+    "a01-index",
+    "a02-index-html",
+    "a03-manifest",
+    "a04-icon",
+    "a05-sw",
+    "a06-missing",
+    "a07-dotenv",
+    "a08-data",
+    "a09-dotdir",
+    "a10-traversal",
+    "a11-dir",
+    "a12-unknown-ext",
+    "a13-encoded",
+    "a14-query",
+    "b01-status",
+    "b02-unknown",
+    "b03-api-root",
+    "b04-visitors",
+    "b05-visit",
+    "b06-visit2",
+    "b07-visitors-after",
+    "b08-feedback",
+    "b09-feedback-bad",
+    "b10-feedback-empty",
+    "b11-feedback-bot",
+    "b12-feedback-get",
+    "b13-feedback-long",
+    "b14-feedback-null",
+    "c01-address",
+    "c02-reverse",
+    "c03-reverse-fallback",
+    "c04-reverse-bad",
+    "c05-reverse-range",
+    "c06-register",
+    "c07-register-nopnu",
+    "c08-register-limit",
+    "c09-register-busy",
+    "c10-tour",
+    "c11-tour-default-radius",
+    "c12-tour-err",
+    "c13-tour-empty",
+    "c14-tourphotos",
+    "c15-store",
+    "c16-medical",
+    "c17-medical-noph",
+    "c18-medical-busy",
+    "c19-subway",
+    "c20-subway-none",
+    "c21-subway-err",
+    "c22-subway-empty",
+    "c23-bus",
+    "c24-arrivals",
+    "c25-busroute",
+    "c26-busroute-none",
+    "c27-buspos",
+    "c28-route",
+    "c29-route-none",
+    "c30-route-nomsg",
+    "c31-route-bad",
+    "c32-upstream-500",
+    "c33-upstream-html",
+    "c34-cache-hit",
+    "c35-tour-cache",
+    "d01-search",
+    "d02-geocode-station",
+    "d03-geocode-alias",
+    "d04-geocode-en",
+    "d05-geocode-addr",
+    "d06-geocode-empty",
+    "d07-geocode-none",
+    "d08-geocode-debug",
+    "d09-search-empty",
+    "e01-vwtile",
+    "e02-vwtile-badlayer",
+    "e03-nvstatic",
+    "e04-nvstatic-bad",
+    "e05-nvstatic-size",
+    "e06-overpass",
+    "e07-overpass-again",
+    "e08-overpass-bad",
+    "e09-overpass-post",
+    "e10-vwtile-redirect"
+  ]
+}

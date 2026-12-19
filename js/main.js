@@ -30,6 +30,12 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const lname = (o) => (getLang() === 'ko' ? o.ko : o.en || o.ko);
 
 initLang();
+let nvActive = false, nvFailed = false; // 2D 네이버 지도가 가운데 화면을 덮고 있는지 · 불러오기 실패
+/** 네이버 지도가 자세히 보여 주는 곳(한국)인지. 대략의 사각형에서 규슈·쓰시마 쪽(남동쪽 모서리)은 뺀다 */
+function inKorea(lat, lon) {
+  if (!(lat >= 32.9 && lat <= 38.8 && lon >= 124.0 && lon <= 132.0)) return false;
+  return !(lat < 34.75 && lon > 129.15);
+}
 
 // ───────────────────────── 상태 ─────────────────────────
 const state = {
@@ -173,28 +179,25 @@ function disposeTree(o) {
   });
 }
 
-function buildGroundMesh() {
-  if (groundMesh) { groundMesh.removeFromParent(); groundMesh.geometry.dispose(); }
-  world.getObjectByName('base')?.removeFromParent();
-  const seg = Math.min(360, Math.max(128, Math.round(frame.size / 3)));
-  const geo = new THREE.PlaneGeometry(frame.size, frame.size, seg, seg);
+/** 지면 메시 + 둘레 흙벽을 만든다(화면에는 붙이지 않음). 미리 만들기(다음 구역)에도 쓴다 */
+function makeGround(fr, hAt, material) {
+  const seg = Math.min(360, Math.max(128, Math.round(fr.size / 3)));
+  const geo = new THREE.PlaneGeometry(fr.size, fr.size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   let minY = Infinity;
-  for (let i = 0; i < p.count; i++) { const y = heightAt(p.getX(i), p.getZ(i)); p.setY(i, y); minY = Math.min(minY, y); }
+  for (let i = 0; i < p.count; i++) { const y = hAt(p.getX(i), p.getZ(i)); p.setY(i, y); minY = Math.min(minY, y); }
   geo.computeVertexNormals();
-  const material = groundMesh?.material ?? new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.32 });
-  groundMesh = new THREE.Mesh(geo, material);
-  groundMesh.name = 'ground';
-  groundMesh.receiveShadow = true;
-  world.add(groundMesh);
+  const mesh = new THREE.Mesh(geo, material ?? new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, emissive: '#ffffff', emissiveIntensity: 0.32 }));
+  mesh.name = 'ground';
+  mesh.receiveShadow = true;
   minY -= 12;
   const base = new THREE.Group(); base.name = 'base';
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   const soil = new THREE.Color('#9b8467'), rock = new THREE.Color('#5d5750');
-  const h = frame.half;
+  const h = fr.half;
   for (const [dx, dz, ry] of [[0, h, 0], [0, -h, Math.PI], [h, 0, Math.PI / 2], [-h, 0, -Math.PI / 2]]) {
-    const g = new THREE.PlaneGeometry(frame.size, 1, 64, 1);
+    const g = new THREE.PlaneGeometry(fr.size, 1, 64, 1);
     const q = g.attributes.position;
     const wall = new THREE.Mesh(g, wallMat);
     wall.position.set(dx, 0, dz); wall.rotation.y = ry; wall.updateMatrixWorld();
@@ -202,18 +205,28 @@ function buildGroundMesh() {
     for (let i = 0; i < q.count; i++) {
       const v = new THREE.Vector3(q.getX(i), 0, 0).applyMatrix4(wall.matrixWorld);
       const top = q.getY(i) > 0;
-      q.setY(i, top ? heightAt(v.x, v.z) : minY);
+      q.setY(i, top ? hAt(v.x, v.z) : minY);
       (top ? soil : rock).toArray(cols, i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     g.computeVertexNormals();
     base.add(wall);
   }
-  world.add(base);
+  return { mesh, base };
+}
+/** 지금 구역의 지면을 (지형 과장 등이 바뀌어) 다시 만든다 — 재질(지면 그림)은 그대로 */
+function buildGroundMesh() {
+  const mat = groundMesh?.material;
+  if (groundMesh) { groundMesh.removeFromParent(); groundMesh.geometry.dispose(); }
+  const oldBase = world.getObjectByName('base');
+  if (oldBase) { oldBase.removeFromParent(); disposeTree(oldBase); }
+  const g = makeGround(frame, heightAt, mat);
+  groundMesh = g.mesh;
+  world.add(groundMesh, g.base);
 }
 
 /** 위성사진의 짙은 건물 그림자(거의 검정)를 들어 올린다 — 눈높이에서 땅이 검은 구멍처럼 보이지 않게 */
-function liftShadows(cv) {
+async function liftShadows(cv) {
   const g = cv.getContext('2d', { willReadFrequently: true });
   if (!g || !cv.width) return;
   const lut = new Uint8ClampedArray(256);
@@ -225,11 +238,13 @@ function liftShadows(cv) {
     const p = d.data;
     for (let i = 0; i < p.length; i += 4) { p[i] = lut[p[i]]; p[i + 1] = lut[p[i + 1]]; p[i + 2] = lut[p[i + 2]]; }
     g.putImageData(d, 0, y);
+    await nextFrame(); // 띠마다 화면 그리기에 틈을 준다
   }
 }
-async function applyGround(signal) {
+/** 지면 그림을 받아 텍스처로 만든다(화면에는 붙이지 않음) */
+async function loadGroundTex(fr, signal) {
   const st = await serverStatus();
-  const { canvas, credit, note } = await loadGround(frame, {
+  const { canvas, credit, note } = await loadGround(fr, {
     ground: state.ground, labels: state.labels, lang: state.labelLang,
     vworld: state.mapSource === 'vworld' && st.vworldTiles, naver: state.mapSource === 'naver' && st.naverMap, maxTex: renderer.capabilities.maxTextureSize,
   }, signal);
@@ -243,19 +258,26 @@ async function applyGround(signal) {
     g2.drawImage(canvas, 0, 0, MAXG, MAXG);
     canvas.width = canvas.height = 0; // 큰 캔버스 메모리 바로 돌려주기
   }
-  if (state.ground === 'photo') liftShadows(img);
+  if (state.ground === 'photo') await liftShadows(img);
   const tex = new THREE.CanvasTexture(img);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  groundTex?.dispose();
+  return { tex, credit, note };
+}
+async function applyGround(signal) { setGroundTex(await loadGroundTex(frame, signal)); }
+function setGroundTex({ tex, credit, note }) {
+  if (groundTex !== tex) groundTex?.dispose();
   groundTex = tex;
   groundMesh.material.map = tex;
   groundMesh.material.emissiveMap = tex;
   groundMesh.material.needsUpdate = true;
   groundCredit = credit;
   updateCredits();
-  if (note === 'groundFallback') setStatus('벡터 지도를 그리지 못해 래스터 지도로 대신했습니다.');
+  groundNote = note === 'groundFallback' ? '벡터 지도를 그리지 못해 래스터 지도로 대신했습니다.'
+    : note === 'vworldDown' ? '브이월드 지도가 응답하지 않아(점검 중이거나 키 문제) 공개 지도(OSM·Esri)로 대신 그렸습니다.' : '';
+  if (groundNote) setStatus(groundNote);
 }
+let groundNote = '';
 
 function updateCredits() {
   const parts = [groundCredit, '건물·지점 © OpenMapTiles © OpenStreetMap contributors', '지형 Terrarium (AWS)'];
@@ -268,8 +290,12 @@ let bLabels = null;
 function buildBuildings() {
   const old = blayer;
   blayer?.dispose();
+  adoptBuildings(vec ? new BuildingLayer(vec.buildings, heightAt, { flat: flat2d() }) : null, old);
+}
+/** 만들어 둔 건물 레이어를 화면에 붙이고 지금 설정(용도 색·칠한 색·태양)을 입힌다 */
+function adoptBuildings(nb, old = null) {
   bLabels?.dispose(); bLabels?.removeFromParent(); bLabels = null;
-  blayer = vec ? new BuildingLayer(vec.buildings, heightAt, { flat: state.bmode === '2d' }) : null;
+  blayer = nb;
   if (blayer?.mesh) { blayer.mesh.visible = state.buildings; world.add(blayer.mesh); }
   if (blayer) updateSun();
   if (blayer) {
@@ -280,7 +306,7 @@ function buildBuildings() {
     blayer.recolorAll();
     blayer.edgeMat?.resolution.set(viewport.clientWidth, viewport.clientHeight);
     blayer.updateSelOutline();
-    if (state.bmode === '2d') { bLabels = buildingLabels(vec.buildings, getLang() === 'ko' ? 'ko' : 'en'); bLabels.visible = state.buildings; world.add(bLabels); }
+    if (flat2d()) { bLabels = buildingLabels(vec.buildings, getLang() === 'ko' ? 'ko' : 'en'); bLabels.visible = state.buildings; world.add(bLabels); }
   }
 }
 
@@ -303,39 +329,151 @@ function syncHash() {
   history.replaceState(null, '', `#${parts.join('&')}`);
 }
 
-async function generate({ keepCamera = false } = {}) {
+// ───────────── 구역 미리 만들기(비행 중 다음 구역) ─────────────
+/** 다음 화면 그리기까지 기다린다(탭이 가려져 그리기가 멈춰도 50 ms 뒤에는 넘어간다) */
+const nextFrame = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 50); });
+/**
+ * 구역 하나를 화면에 붙이지 않고 다 만든다: 지형·지면 그림·건물 자료 받기(동시에) → 지면·건물 메시 만들기.
+ * 비행 중에는 앞쪽 구역을 이것으로 미리 만들어 두고, 구역 끝에서 installRegion으로 한 번에 바꾼다.
+ */
+async function prepareRegion(lat, lon, size, signal, { flat = false, onStep = () => {} } = {}) {
+  const fr = new Frame(lat, lon, size);
+  onStep(t('st.terrain'));
+  const hp = loadHeights(fr, signal);
+  const vp = loadVector(fr, signal).catch((e) => { if (e.name === 'AbortError') throw e; console.warn(e); return null; });
+  const gp = loadGroundTex(fr, signal);
+  gp.catch(() => {}); // 아래에서 기다린다(먼저 실패해도 처리되지 않은 거부로 남지 않게)
+  const hts = await hp;
+  const exag = state.exag;
+  const hAt = (x, z) => (hts.raw(x, z) - hts.base) * exag;
+  const prep = { lat, lon, size, frame: fr, heights: hts, exag, flat, vec: null, ground: null, groundObj: null, blayer: null };
+  try {
+    prep.groundObj = makeGround(fr, hAt);
+    onStep(t('st.ground'));
+    prep.ground = await gp;
+    prep.groundObj.mesh.material.map = prep.groundObj.mesh.material.emissiveMap = prep.ground.tex;
+    onStep(t('st.buildings'));
+    prep.vec = await vp;
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    await nextFrame();
+    // 건물 수천 동: 한 번에 8 ms씩 나눠 만들어 화면(비행)이 멈추지 않게
+    prep.blayer = prep.vec ? await BuildingLayer.create(prep.vec.buildings, hAt, { flat }, { signal }) : null;
+  } catch (e) { disposePrep(prep); throw e; }
+  return prep;
+}
+function disposePrep(p) {
+  if (!p) return;
+  p.blayer?.dispose();
+  if (p.groundObj) { p.groundObj.mesh.geometry.dispose(); p.groundObj.mesh.material.dispose(); disposeTree(p.groundObj.base); }
+  p.ground?.tex.dispose();
+}
+/** 미리 만든 구역을 GPU(VRAM)에 올려 둔다: 1×1 화면에 한 번 그려 정점·텍스처를 보낸다 → 바꿀 때 끊김이 줄어든다 */
+let warmRT = null;
+async function gpuWarm(p) {
+  renderer.initTexture(p.ground.tex); // 지면 그림(2048 px)을 먼저 따로
+  await nextFrame();
+  warmUpload([p.groundObj.mesh, p.groundObj.base]);
+  await nextFrame();
+  if (p.blayer?.mesh) warmUpload([p.blayer.mesh]);
+}
+function warmUpload(objs) {
+  const sc = new THREE.Scene();
+  const culled = [];
+  for (const o of objs) { sc.add(o); o.traverse((c) => { culled.push([c, c.frustumCulled]); c.frustumCulled = false; }); }
+  warmRT ??= new THREE.WebGLRenderTarget(1, 1);
+  const prevTarget = renderer.getRenderTarget(), prevShadow = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  try { renderer.setRenderTarget(warmRT); renderer.render(sc, camera); }
+  finally { renderer.setRenderTarget(prevTarget); renderer.shadowMap.autoUpdate = prevShadow; }
+  for (const [c, f] of culled) c.frustumCulled = f;
+  for (const o of objs) o.removeFromParent();
+}
+/** 미리 만든 구역을 화면에 붙인다(옛 구역은 지운다). 받는 일이 없어 곧바로 끝난다 */
+function installRegion(prep, keepCamera) {
+  frame = prep.frame;
+  heights = prep.heights;
+  vec = prep.vec;
+  world.children.slice().forEach((c) => { c.removeFromParent(); disposeTree(c); });
+  blayer?.dispose(); blayer = null;
+  groundTex = null; // 옛 지면 그림은 위에서 재질과 함께 지웠다
+  groundMesh = prep.groundObj.mesh;
+  world.add(groundMesh, prep.groundObj.base);
+  setGroundTex(prep.ground);
+  selectAsset(null);
+  target = { x: 0, z: 0, alt: 0, set: false };
+  targetMarker.visible = false;
+  if (!keepCamera) resetCamera();
+  updateSun();
+  if (prep.exag !== state.exag || prep.flat !== flat2d()) { prep.blayer?.dispose(); buildGroundMesh(); groundMesh.material.needsUpdate = true; buildBuildings(); }
+  else adoptBuildings(prep.blayer);
+}
+
+// 비행 중 다음 구역: { lat, lon, size, ac, promise, prep }
+let nextRegion = null;
+function cancelNextRegion() {
+  if (!nextRegion) return;
+  nextRegion.ac.abort();
+  disposePrep(nextRegion.prep);
+  nextRegion = null;
+}
+/** 비행기가 지금 방향으로 가다 구역 끝(80%)에 닿는 곳을 구하고, 그 앞쪽에 생길 구역의 가운데(경위도) */
+function predictNextCenter(pos, dir) {
+  const lim = frame.half * 0.8;
+  let tHit = Infinity;
+  for (const [p, d] of [[pos.x, dir.x], [pos.z, dir.z]]) if (Math.abs(d) > 1e-6) tHit = Math.min(tHit, ((d > 0 ? lim : -lim) - p) / d);
+  if (!Number.isFinite(tHit) || tHit < 0) tHit = 0;
+  const ex = pos.x + dir.x * tHit, ez = pos.z + dir.z * tHit;
+  return frame.toLonLat(ex + dir.x * frame.half * 0.55, ez + dir.z * frame.half * 0.55);
+}
+/** 다음 구역을 뒤에서 미리 받아 만들고 GPU에 올려 둔다 */
+function prefetchNextRegion(pos, dir) {
+  cancelNextRegion();
+  const c = predictNextCenter(pos, dir), size = state.size, ac = new AbortController();
+  const nr = (nextRegion = { lat: c.lat, lon: c.lon, size, ac, prep: null, t0: performance.now() });
+  nr.promise = prepareRegion(c.lat, c.lon, size, ac.signal).then(async (p) => {
+    if (nextRegion !== nr) { disposePrep(p); return null; }
+    await gpuWarm(p);
+    if (nextRegion !== nr) { disposePrep(p); return null; }
+    nr.prep = p;
+    console.info(`[flight] 다음 구역 미리 만듦 ${Math.round(performance.now() - nr.t0)} ms (${p.vec?.buildings.length ?? 0}동)`);
+    return p;
+  }).catch((e) => { if (e.name !== 'AbortError') console.warn('다음 구역 미리 만들기 실패', e); if (nextRegion === nr) nextRegion = null; return null; });
+}
+/** 미리 만든(또는 만드는 중인) 다음 구역이 지금 비행기 자리를 넉넉히 덮는지 */
+function nextRegionFits(lat, lon) {
+  if (!nextRegion || nextRegion.size !== state.size) return false;
+  const f = nextRegion.prep?.frame ?? new Frame(nextRegion.lat, nextRegion.lon, nextRegion.size);
+  const p = f.toLocal(lon, lat);
+  return Math.abs(p.x) < f.half * 0.6 && Math.abs(p.z) < f.half * 0.6;
+}
+
+async function generate({ keepCamera = false, prepared = null } = {}) {
   const token = ++buildToken;
   abortCtl?.abort();
   abortCtl = new AbortController();
   const signal = abortCtl.signal;
-  frame = new Frame(state.lat, state.lon, state.size);
+  if (!prepared) cancelNextRegion();
+  frame = prepared?.frame ?? new Frame(state.lat, state.lon, state.size);
   syncHash();
+  if (nvActive) {
+    // 새 구역에 맞는 2D 지도가 바뀌면(예: 한국 밖이라 네이버 → 구글) 바꿔 띄우고, 쓸 지도가 없으면 다 만든 뒤 지도책으로
+    const p2 = prov2d();
+    if (p2 === cur2d) nvSync();
+    else if (p2) open2d({ lat: state.lat, lon: state.lon }, true).then(() => nvSync());
+    else pendingAtlas = true;
+  }
+  locRegion();
   $('where').textContent = `${state.placeName ? state.placeName + ' · ' : ''}${state.lat.toFixed(5)}, ${state.lon.toFixed(5)} · ${state.size} m`;
   $('export').disabled = $('export-pdf').disabled = $('export-png').disabled = $('export-jpg').disabled = true;
   closeLoc(); closePoi();
   try {
-    setStatus(t('st.terrain'), true);
-    const hp = loadHeights(frame, signal);
-    const vp = loadVector(frame, signal).catch((e) => { if (e.name === 'AbortError') throw e; console.warn(e); return null; });
-    heights = await hp;
-    if (token !== buildToken) return;
-    world.children.slice().forEach((c) => { c.removeFromParent(); if (c !== groundMesh) disposeTree(c); });
-    groundMesh?.geometry.dispose(); groundMesh = null; blayer = null;
-    buildGroundMesh();
-    selectAsset(null);
-    target = { x: 0, z: 0, alt: 0, set: false };
-    targetMarker.visible = false;
-    if (!keepCamera) resetCamera();
-    updateSun();
-    setStatus(t('st.ground'), true);
-    await applyGround(signal);
-    if (token !== buildToken) return;
-    setStatus(t('st.buildings'), true);
-    vec = await vp;
-    if (token !== buildToken) return;
-    buildBuildings();
+    // 받기·만들기(미리 만든 구역이 있으면 건너뜀) → 한 번에 바꾸기
+    const prep = prepared ?? await prepareRegion(state.lat, state.lon, state.size, signal, { flat: flat2d(), onStep: (m) => setStatus(m, true) });
+    if (token !== buildToken) { if (!prepared) disposePrep(prep); return; }
+    installRegion(prep, keepCamera);
+    if (pendingAtlas) { pendingAtlas = false; if (nvActive) fallbackToAtlas('이곳은 네이버 지도가 자세히 보여 주지 않는 곳이라(구글 키도 없음) 2D를 지도책 모양으로 보여 드려요.'); }
     // 건물 원본 윤곽(OSM)으로 모양 다듬기 — 뒤에서 받아 오고, 오면 건물만 다시 만든다 (넓은 구역은 자료가 너무 커서 생략)
-    if (vec && state.size <= 1500) {
+    if (vec && state.size <= 1500 && !flight.active) { // 비행 중에는 건물을 다시 만들며 끊기지 않게 생략
       osmBuildingOutlines(frame, signal).then((outlines) => {
         if (token !== buildToken) return;
         const n = applyDetailedOutlines(vec, frame, outlines);
@@ -625,7 +763,7 @@ renderer.domElement.addEventListener('contextmenu', (e) => {
   openMenuFor(hit, e);
 });
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedAsset) { assets.remove([selectedAsset]); selectAsset(null); }
   else if (e.key === 'Escape') { hideMenu(); setPickRoute(null); selectAsset(null); blayer?.select([]); multiMode = false; updateMulti(); closeLoc(); closePoi(); }
   else if ((e.key === 'r' || e.key === 'R') && selectedAsset) {
@@ -1061,13 +1199,26 @@ const flight = new Flight({
   onEdge: async (pos, dir) => {
     const asl = heights ? pos.y / state.exag + heights.base : pos.y;
     const plane = frame.toLonLat(pos.x, pos.z);
-    const ahead = frame.toLonLat(pos.x + dir.x * frame.half * 0.55, pos.z + dir.z * frame.half * 0.55);
-    state.lat = ahead.lat; state.lon = ahead.lon; state.placeName = '';
-    await generate({ keepCamera: true });
+    // 미리 만든(만드는 중인) 다음 구역이 비행기 자리를 덮으면 그것으로 바로 바꾼다
+    const nr = nextRegionFits(plane.lat, plane.lon) ? nextRegion : null;
+    const prep = nr && (nr.prep ?? await nr.promise);
+    if (prep && nextRegion === nr) {
+      nextRegion = null;
+      state.lat = prep.lat; state.lon = prep.lon; state.placeName = '';
+      await generate({ keepCamera: true, prepared: prep });
+    } else {
+      cancelNextRegion(); // 방향을 틀어 미리 만든 구역이 안 맞으면 지금 앞쪽으로 새로
+      const ahead = frame.toLonLat(pos.x + dir.x * frame.half * 0.55, pos.z + dir.z * frame.half * 0.55);
+      state.lat = ahead.lat; state.lon = ahead.lon; state.placeName = '';
+      await generate({ keepCamera: true });
+    }
     const p = frame.toLocal(plane.lon, plane.lat);
     return { x: p.x, z: p.z, y: heights ? (asl - heights.base) * state.exag : pos.y };
   },
+  // 구역 중간쯤 지나면 앞쪽 구역을 뒤에서 미리 만든다
+  onPrefetch: (pos, dir) => prefetchNextRegion(pos, dir),
   onExit: (pos, dir) => {
+    cancelNextRegion();
     document.body.classList.remove('flying');
     $('fly-btn').setAttribute('aria-pressed', 'false');
     // 끝난 자리를 내려다보는 시점으로
@@ -1076,6 +1227,7 @@ const flight = new Flight({
     controls.target.set(pos.x, heightAt(pos.x, pos.z), pos.z);
     camera.position.set(pos.x - dir.x * 260, controls.target.y + 220, pos.z - dir.z * 260);
     controls.update();
+    $('fh-land').hidden = true;
     setStatus('비행 모드를 끝냈습니다.');
   },
 });
@@ -1094,6 +1246,7 @@ $('fh-target-range').addEventListener('change', (e) => e.target.blur());
 $('fh-hold').addEventListener('change', (e) => { flight.setHold(e.target.checked); e.target.blur(); });
 async function startFlight(kind) {
   $('fly-start').hidden = true;
+  if (nvActive) setBuildingMode('3d', true);
   if (state.view2d) setView2D(false);
   closeLoc(); closePoi(); if (sv.isOpen) closeStreetView();
   // 지금 보고 있는 곳(화면 가운데) 위에서 출발
@@ -1126,7 +1279,7 @@ $('fly-start').querySelectorAll('[data-kind]').forEach((b) => b.addEventListener
 // ───────────────────────── 거리뷰(큰 창) ─────────────────────────
 const sv = new StreetView({
   scene,
-  el: { panel: $('sv-panel'), pano: $('sv-pano'), msg: $('sv-msg'), addr: $('sv-addr'), links: $('sv-links') },
+  el: { panel: $('sv-panel'), pano: $('sv-pano'), msg: $('sv-msg'), addr: $('sv-addr'), links: $('sv-links'), mini: $('sv-mini') },
   keyId: () => (serverHas('naverPano') ? statusCache.naverClientId : ''),
   frame: () => frame,
   heightAt,
@@ -1165,14 +1318,17 @@ function setSvPick(on) {
   $('sv-btn').setAttribute('aria-pressed', String(on || sv.isOpen));
   if (on) setStatus('거리뷰: 지도에서 볼 곳(도로 위)을 누르세요.');
 }
-function openStreetView(lat, lon, pov) {
+function openStreetView(lat, lon, pov, big) {
   closeLoc(); closePoi();
+  if (big) $('sv-panel').classList.add('big');
   setSvPick(false);
   sv.open(lat, lon, pov).then(() => svCenter());
   svAddress(lat, lon);
   $('sv-btn').setAttribute('aria-pressed', 'true');
 }
 function closeStreetView() {
+  if (document.fullscreenElement === $('sv-panel')) document.exitFullscreen();
+  if (fakeFs === $('sv-panel')) setFakeFs(null);
   sv.close();
   if (svEye) leaveEye();
   $('sv-btn').setAttribute('aria-pressed', 'false');
@@ -1223,7 +1379,229 @@ $('sv-btn').addEventListener('click', () => {
 $('sv-close').addEventListener('click', closeStreetView);
 $('sv-eye').addEventListener('click', () => (svEye ? leaveEye() : svEyeView()));
 $('sv-size').addEventListener('click', () => { $('sv-panel').classList.toggle('big'); sv.fit(); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && (svPick || sv.isOpen) && !e.target.closest?.('input, textarea')) { if (svPick) setSvPick(false); else closeStreetView(); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.fsHandled && (svPick || sv.isOpen) && !e.target.closest?.('input, textarea')) { if (svPick) setSvPick(false); else closeStreetView(); } });
+$('sv-mini-toggle').addEventListener('click', () => { $('sv-panel').classList.toggle('nomini'); sv.fit(); });
+$('sv-full').addEventListener('click', (e) => { toggleFullscreen($('sv-panel')); e.currentTarget.blur(); });
+// 거리뷰가 열려 있으면 F 키로 전체화면
+addEventListener('keydown', (e) => {
+  if ((e.key === 'f' || e.key === 'F') && sv.isOpen && !flight.active && !e.target.closest?.('input, textarea, select') && !e.ctrlKey && !e.metaKey) toggleFullscreen($('sv-panel'));
+});
+
+// 비행 중 착륙해 멈추면 그 자리 거리뷰를 크게 (버튼 또는 V 키)
+let landing = null;
+flight.onLand = (on, pos, pan) => { landing = on ? { pos, pan } : null; $('fh-land').hidden = !on; };
+flight.onStreetView = landStreetView;
+function landStreetView() {
+  if (!landing) return;
+  const { pos, pan } = landing;
+  const ll = frame.toLonLat(pos.x, pos.z);
+  flight.stop();
+  openStreetView(ll.lat, ll.lon, { pan, tilt: 0, fov: 100 }, true);
+  setStatus('착륙한 자리의 거리뷰를 열었어요. 왼쪽 아래 작은 지도를 누르면 그 자리로 옮겨요.');
+}
+$('fh-sv').addEventListener('click', landStreetView);
+
+// ───────────────────────── 2D 지도: 구글 지도 · 네이버 지도 ─────────────────────────
+// 건물 표시를 '2D'로 하면 가운데 화면을 실제 지도로 덮는다. 구글 키(GOOGLE_MAPS_KEY)가 있으면 구글 지도가 기본이고,
+// 위쪽 막대에서 네이버 지도로 바꿀 수 있다. 둘 다 없거나 못 불러오면 예전 지도책(납작한 윤곽)으로.
+let nvMap = null, nvStreet = null, nvRect = null, nvForce = false;
+let gMap = null, gRect = null, gCov = null, gMy = null, gLoad = null, gFailed = false;
+let cur2d = null; // 지금 보이는 2D 지도: 'google' | 'naver'
+const PROV_PREF = 'rea3d.map2d';
+function naver2dOk() { return !nvFailed && !!(statusCache.naverPano && statusCache.naverClientId); }
+function google2dOk() { return !gFailed && !!statusCache.googleMapsKey; }
+function map2dOk() { return !!prov2d(); }
+let pendingAtlas = false;
+/** 쓸 2D 지도: 고른 것이 되면 그것, 아니면 되는 것 (구글 먼저) */
+function prov2d() {
+  const nv = naver2dOk() && inKorea(state.lat, state.lon); // 네이버는 한국 밖을 자세히 보여 주지 않는다
+  const want = localStorage.getItem(PROV_PREF);
+  if (want === 'naver' && nv) return 'naver';
+  if (want === 'google' && google2dOk()) return 'google';
+  return google2dOk() ? 'google' : nv ? 'naver' : null;
+}
+function flat2d() { return state.bmode === '2d' && !nvActive; }
+function nvZoom() {
+  const w = Math.max(320, $('viewport').clientWidth || 800);
+  return THREE.MathUtils.clamp(Math.floor(Math.log2(156543.03 * Math.cos(THREE.MathUtils.degToRad(state.lat)) * w / (state.size * 1.15))), 6, 19);
+}
+function regionSWNE() {
+  const sw = frame.toLonLat(-frame.half, frame.half), ne = frame.toLonLat(frame.half, -frame.half);
+  return { south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon };
+}
+function nvBounds(N) {
+  const b = regionSWNE();
+  return new N.LatLngBounds(new N.LatLng(b.south, b.west), new N.LatLng(b.north, b.east));
+}
+function nvFit() {
+  const el = $('nv2d'); // 네이버가 지도 칸에 px 크기를 박아 두므로 바깥 칸 크기로 잰다 (구글은 스스로 맞춘다)
+  if (nvMap && nvActive && cur2d === 'naver') nvMap.setSize(new window.naver.maps.Size(el.clientWidth, el.clientHeight));
+}
+/** 지금 2D 지도의 가운데 {lat, lon} */
+function map2dCenter() {
+  // 구글은 키가 거부되면 getCenter()가 비어 있다 → 없으면 null
+  const c = cur2d === 'google' ? gMap?.getCenter?.() : cur2d === 'naver' ? nvMap?.getCenter?.() : null;
+  return c && Number.isFinite(c.lat?.()) ? { lat: c.lat(), lon: c.lng() } : null;
+}
+/** 3D 구역에 맞춰 가운데·확대 수준·구역 테두리를 맞춘다 */
+function nvSync(center) {
+  if (!frame) return;
+  const c = center || { lat: state.lat, lon: state.lon };
+  if (cur2d === 'google' && gMap) {
+    gMap.setCenter({ lat: c.lat, lng: c.lon }); gMap.setZoom(nvZoom()); gRect.setBounds(regionSWNE());
+  } else if (cur2d === 'naver' && nvMap) {
+    const N = window.naver.maps;
+    nvFit(); nvMap.setCenter(new N.LatLng(c.lat, c.lon)); nvMap.setZoom(nvZoom()); nvRect.setBounds(nvBounds(N));
+  }
+}
+async function showNaver2D(on, quiet) {
+  nvActive = on;
+  document.body.classList.toggle('nv2d', on);
+  $('nv2d').hidden = !on;
+  if (!on) {
+    // 2D에서 지도를 구역 밖으로 옮겼으면(또는 [여기를 3D로]) 그곳을 가운데로 3D를 다시 만든다
+    const c = map2dCenter();
+    if (c && frame) {
+      const p = frame.toLocal(c.lon, c.lat);
+      if (nvForce || Math.hypot(p.x, p.z) > frame.half * 0.7) { state.lat = c.lat; state.lon = c.lon; state.placeName = ''; generate(); }
+    }
+    nvForce = false;
+    if (cur2d === 'google') gMap?.getStreetView().setVisible(false);
+    return;
+  }
+  if (state.view2d) setView2D(false, true);
+  closeLoc(); closePoi();
+  const t3 = controls.target;
+  const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
+  await open2d(c, quiet);
+}
+/** 쓸 2D 지도가 없으면 예전 지도책(납작한 윤곽)으로 */
+function fallbackToAtlas(msg) {
+  nvActive = false; cur2d = null;
+  document.body.classList.remove('nv2d'); $('nv2d').hidden = true;
+  state.bmode = '3d'; setBuildingMode('2d', true);
+  if (msg) setStatus(msg);
+}
+/** 고른 2D 지도를 띄운다. 실패하면 다른 지도로, 그것도 안 되면 지도책으로 */
+async function open2d(c, quiet) {
+  const prov = prov2d();
+  if (!prov) { fallbackToAtlas(); return; }
+  cur2d = prov;
+  $('nv2d-map').hidden = prov !== 'naver';
+  $('g2d-map').hidden = prov !== 'google';
+  syncProvUi();
+  try {
+    if (prov === 'google') await initGoogle2d(c); else await initNaver2d(c);
+  } catch (e) {
+    if (prov === 'google') gFailed = true; else nvFailed = true;
+    setStatus(`${e.message} — 다른 지도로 보여 드려요.`);
+    if (nvActive) return open2d(c, true);
+    return;
+  }
+  if (!quiet && nvActive) setStatus(`2D ${prov === 'google' ? '구글' : '네이버'} 지도로 보여요. 빨간 선은 3D 구역입니다.`);
+}
+function syncProvUi() {
+  const sel = $('map2d-prov');
+  sel.querySelector('[value="google"]').disabled = !google2dOk();
+  sel.querySelector('[value="naver"]').disabled = !(naver2dOk() && inKorea(state.lat, state.lon));
+  sel.value = cur2d || prov2d() || 'naver';
+  $('nv2d-street').closest('label').title = cur2d === 'google'
+    ? '거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 구글 거리뷰를 엽니다'
+    : '거리뷰를 볼 수 있는 길을 파란 선으로 보여 주고, 선을 누르면 거리뷰를 엽니다';
+}
+
+async function initNaver2d(c) {
+  await loadNaver(statusCache.naverClientId);
+  if (!nvActive || cur2d !== 'naver') return; // 불러오는 사이 바뀜
+  const N = window.naver.maps;
+  if (!nvMap) {
+    const el = $('nv2d');
+    nvMap = new N.Map($('nv2d-map'), {
+      center: new N.LatLng(c.lat, c.lon), zoom: nvZoom(), size: new N.Size(el.clientWidth, el.clientHeight),
+      mapTypeControl: true, mapTypeControlOptions: { style: N.MapTypeControlStyle.BUTTON, position: N.Position.TOP_RIGHT },
+      zoomControl: true, zoomControlOptions: { position: N.Position.LEFT_CENTER },
+      scaleControl: true, mapDataControl: false,
+    });
+    nvStreet = new N.StreetLayer();
+    if ($('nv2d-street').checked) nvStreet.setMap(nvMap);
+    nvRect = new N.Rectangle({ map: nvMap, bounds: nvBounds(N), strokeColor: '#e5383b', strokeWeight: 2, strokeOpacity: 0.85, strokeStyle: 'shortdash', fillOpacity: 0, clickable: false });
+    N.Event.addListener(nvMap, 'click', (e) => {
+      // 거리뷰 고르기 중이거나 [거리뷰 길]을 켰으면 누른 자리 거리뷰를 크게
+      if (!svPick && !$('nv2d-street').checked) return;
+      openStreetView(e.coord.lat(), e.coord.lng(), undefined, true);
+    });
+    addEventListener('resize', nvFit);
+    placeMyOnNaver(true);
+  } else nvSync(c);
+}
+
+/** 구글 지도 JS API (키는 서버 /api/status가 넘겨준다. 리퍼러 제한으로 지킨다) */
+function loadGoogle(key) {
+  gLoad ??= new Promise((res, rej) => {
+    window.__map3dGoogleReady = res;
+    // 키가 거부되면(리퍼러·결제·API 미사용) 구글이 이 함수를 부른다
+    window.gm_authFailure = () => {
+      gFailed = true;
+      setStatus('구글 지도 키가 거부됐어요 (리퍼러 제한·결제 계정·Maps JavaScript API 사용 설정을 확인해 주세요). 네이버 지도로 바꿀게요.');
+      if (nvActive && cur2d === 'google') {
+        const t3 = controls.target;
+        const c = frame && frame.contains(t3.x, t3.z) ? frame.toLonLat(t3.x, t3.z) : { lat: state.lat, lon: state.lon };
+        open2d(c, true);
+      } else syncProvUi();
+    };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&language=${getLang() === 'ko' ? 'ko' : getLang()}&region=KR&loading=async&callback=__map3dGoogleReady`;
+    s.async = true;
+    s.onerror = () => { gLoad = null; rej(new Error('구글 지도 스크립트를 불러오지 못했습니다')); };
+    document.head.append(s);
+  });
+  return gLoad;
+}
+async function initGoogle2d(c) {
+  await loadGoogle(statusCache.googleMapsKey);
+  const g = window.google.maps;
+  const [{ Map: GMap, Rectangle }, { StreetViewCoverageLayer }] = await Promise.all([g.importLibrary('maps'), g.importLibrary('streetView')]);
+  if (!nvActive || cur2d !== 'google') return;
+  if (!gMap) {
+    gMap = new GMap($('g2d-map'), {
+      center: { lat: c.lat, lng: c.lon }, zoom: nvZoom(),
+      mapTypeControl: true, mapTypeControlOptions: { position: g.ControlPosition.TOP_RIGHT, style: g.MapTypeControlStyle.HORIZONTAL_BAR },
+      streetViewControl: true, streetViewControlOptions: { position: g.ControlPosition.RIGHT_BOTTOM },
+      zoomControl: true, zoomControlOptions: { position: g.ControlPosition.LEFT_CENTER },
+      fullscreenControl: false, scaleControl: true, gestureHandling: 'greedy',
+    });
+    gRect = new Rectangle({ map: gMap, bounds: regionSWNE(), strokeColor: '#e5383b', strokeWeight: 2, strokeOpacity: 0.85, fillOpacity: 0, clickable: false });
+    gCov = new StreetViewCoverageLayer();
+    if ($('nv2d-street').checked) gCov.setMap(gMap);
+    gMap.addListener('click', (e) => {
+      if (!e.latLng) return;
+      // 거리뷰 버튼으로 고르는 중이면 앱의 거리뷰 창(네이버), [거리뷰 길]을 켰으면 구글 거리뷰를 지도 안에서
+      if (svPick) { openStreetView(e.latLng.lat(), e.latLng.lng(), undefined, true); return; }
+      if (!$('nv2d-street').checked) return;
+      const pano = gMap.getStreetView();
+      pano.setPosition(e.latLng);
+      pano.setPov({ heading: 0, pitch: 0 });
+      pano.setVisible(true);
+    });
+    placeMyOnNaver(true);
+  } else nvSync(c);
+}
+
+$('map2d-prov').addEventListener('change', (e) => {
+  localStorage.setItem(PROV_PREF, e.target.value);
+  e.target.blur();
+  if (!nvActive) return;
+  const c = map2dCenter() || { lat: state.lat, lon: state.lon };
+  if (cur2d === 'google') gMap?.getStreetView().setVisible(false);
+  open2d(c).then(() => nvSync(c));
+});
+$('nv2d-street').addEventListener('change', (e) => {
+  nvStreet?.setMap(e.target.checked ? nvMap : null);
+  gCov?.setMap(e.target.checked ? gMap : null);
+  if (e.target.checked) setStatus('파란 선이 거리뷰를 볼 수 있는 길이에요. 선 위를 누르면 거리뷰가 열려요.');
+});
+$('nv2d-3d').addEventListener('click', () => { if (!map2dCenter()) return; nvForce = true; setBuildingMode('3d'); });
+$('nv2d-full').addEventListener('click', (e) => { toggleFullscreen(viewport); e.currentTarget.blur(); });
 
 // ───────────────────────── 지점 카드 ─────────────────────────
 let poiToken = 0;
@@ -1275,6 +1653,189 @@ async function openPoi(p) {
   }
 }
 
+// ── 위치 지도(나침반 왼쪽): 화면 가운데(비행 중이면 기체)와 바라보는 방향을 작은 지도에 ──
+// 네이버 키가 있으면 네이버 지도, 없으면 지금 구역의 지면 그림 위에 그린다. 누르면 3D 화면을 그곳으로 옮긴다.
+let locMap = null, locMark = null, locRect = null, locLoading = false, locLast = 0, locKey = '', locNaver = false;
+const LOC_PREF = 'rea3d.locator';
+function locFocus() { const p = flight?.active ? flight.pos : controls.target; return { x: p.x, z: p.z }; }
+function locZoom() {
+  const b = $('locator'), w = Math.min(b.clientWidth, b.clientHeight) || 180; // 짧은 변에 구역이 다 들어오게
+  return THREE.MathUtils.clamp(Math.floor(Math.log2(156543.03 * Math.cos(THREE.MathUtils.degToRad(state.lat)) * w / (state.size * 1.1))), 5, 18);
+}
+function locMarkHtml(hdg, fly) {
+  const c = fly ? '#ff8f1f' : '#7c4dff'; // 보라: 3D 화면 가운데(파랑은 내 위치)
+  return `<div style="width:40px;height:40px;transform:rotate(${Math.round(hdg)}deg)"><svg viewBox="-20 -20 40 40" width="40" height="40">`
+    + `<path d="M0,0 L-11,-16 A19,19 0 0 1 11,-16 Z" fill="${c}" fill-opacity=".45"/><circle r="6" fill="${c}" stroke="#fff" stroke-width="2.5"/></svg></div>`;
+}
+async function initLocator() {
+  $('locator').classList.toggle('off', localStorage.getItem(LOC_PREF) === '0');
+  $('locator-toggle').textContent = $('locator').classList.contains('off') ? '🗺' : '−';
+  if (locMap || locLoading || !naver2dOk()) return;
+  locLoading = true;
+  try { await loadNaver(statusCache.naverClientId); } catch { locLoading = false; return; } // 지면 그림으로 그린다
+  const N = window.naver.maps, box = $('locator');
+  const c = frame ? frame.toLonLat(0, 0) : { lat: state.lat, lon: state.lon };
+  locMap = new N.Map($('locator-map'), {
+    center: new N.LatLng(c.lat, c.lon), zoom: locZoom(), size: new N.Size(box.clientWidth || 180, box.clientHeight || 180),
+    mapDataControl: false, scaleControl: false, zoomControl: false, mapTypeControl: false,
+    logoControlOptions: { position: N.Position.BOTTOM_LEFT }, draggable: false, pinchZoom: false, scrollWheel: true,
+  });
+  locRect = new N.Rectangle({ map: locMap, bounds: new N.LatLngBounds(new N.LatLng(c.lat, c.lon), new N.LatLng(c.lat, c.lon)), strokeColor: '#e5383b', strokeWeight: 1.5, strokeStyle: 'shortdash', fillOpacity: 0, clickable: false });
+  locMark = new N.Marker({ map: locMap, position: new N.LatLng(c.lat, c.lon), clickable: false, icon: { content: locMarkHtml(0, false), anchor: new N.Point(20, 20) } });
+  N.Event.addListener(locMap, 'click', (e) => locGo(e.coord.lat(), e.coord.lng()));
+  locRegion();
+  placeMyOnNaver(true);
+}
+const locBig = () => currentFs?.() === $('locator');
+/** 크게/작게 바뀌면 지도 크기·조작을 맞춘다 */
+function locResize() {
+  const box = $('locator'), big = locBig();
+  locKey = ''; // 타일 그림은 다음 그리기 때 상자 크기에 맞춘다
+  if (!locMap) return;
+  const N = window.naver.maps;
+  locMap.setSize(new N.Size(box.clientWidth, box.clientHeight));
+  locMap.setOptions({ draggable: big, pinchZoom: big, zoomControl: big, zoomControlOptions: { position: N.Position.LEFT_CENTER }, scaleControl: big });
+  locRegion();
+}
+/** 구역이 바뀌면 테두리·확대 수준을 맞춘다 */
+function locRegion() {
+  locKey = '';
+  // 한국 밖은 네이버 지도가 비어 있으니 지면 그림으로 그린다
+  locNaver = !!locMap && inKorea(state.lat, state.lon);
+  $('locator').classList.toggle('naver', locNaver);
+  if (!locNaver || !frame) return;
+  const N = window.naver.maps;
+  const sw = frame.toLonLat(-frame.half, frame.half), ne = frame.toLonLat(frame.half, -frame.half);
+  locRect.setBounds(new N.LatLngBounds(new N.LatLng(sw.lat, sw.lon), new N.LatLng(ne.lat, ne.lon)));
+  locMap.setZoom(locZoom());
+}
+function updateLocator(hdg) {
+  const box = $('locator');
+  if (!frame || nvActive || box.classList.contains('off')) return;
+  const now = performance.now();
+  if (now - locLast < 120) return;
+  locLast = now;
+  const c = locFocus(), fly = !!flight?.active;
+  const key = `${c.x.toFixed(0)}|${c.z.toFixed(0)}|${hdg.toFixed(0)}|${fly}|${state.lat}|${state.lon}|${state.size}|${state.ground}|${box.clientWidth}x${box.clientHeight}`;
+  if (key === locKey) return;
+  locKey = key;
+  if (locNaver) {
+    const N = window.naver.maps, ll = frame.toLonLat(c.x, c.z), pos = new N.LatLng(ll.lat, ll.lon);
+    locMark.setPosition(pos);
+    locMark.setIcon({ content: locMarkHtml(hdg, fly), anchor: new N.Point(20, 20) });
+    // 작을 때는 늘 가운데, 크게 볼 때는 손으로 옮길 수 있게 화면 밖으로 나갈 때만 따라간다
+    if (!locBig() || !locMap.getBounds().hasLatLng(pos)) locMap.setCenter(pos);
+    return;
+  }
+  drawLocTiles(c, hdg, fly);
+}
+// ── 네이버 지도를 못 쓸 때(한국 밖·키 없음): 지도 타일을 화면 해상도에 맞춰 직접 받아 또렷하게 그린다 ──
+// 지면이 위성지도면 Esri 위성 사진, 일반지도면 OpenStreetMap 지도. 구역 밖 주변도 보인다.
+const locTiles = new Map(); // url → Image
+let locView = null;         // 마지막으로 그린 화면: 클릭 위치 → 경위도 계산에 쓴다
+const TILE = 256, mercX = (lon, z) => (lon + 180) / 360 * TILE * 2 ** z;
+const mercY = (lat, z) => { const r = THREE.MathUtils.degToRad(lat); return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILE * 2 ** z; };
+const unMercLon = (x, z) => x / (TILE * 2 ** z) * 360 - 180;
+const unMercLat = (y, z) => THREE.MathUtils.radToDeg(Math.atan(Math.sinh(Math.PI * (1 - 2 * y / (TILE * 2 ** z)))));
+// 위성은 3D 지면과 같은 Esri, 일반 지도는 OpenStreetMap 기본 타일(중국 등 해외도 자세함, 키 없음 · 적은 양만 쓴다).
+// 다크는 같은 OSM 그림을 뒤집어 어둡게. maxZ보다 더 당기면 그 단계 그림을 키워 그린다
+const LOC_SRC = {
+  photo: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, maxZ: 19, credit: '© Esri' },
+  map: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap' },
+  dark: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap', filter: 'invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9)' },
+};
+const locSrc = () => LOC_SRC[state.ground] || LOC_SRC.map;
+function locTileUrl(z, x, y) { return locSrc().url(z, x, y); }
+function locTile(url) {
+  let im = locTiles.get(url);
+  if (!im) {
+    im = new Image();
+    im.onload = () => { locKey = ''; };          // 다 오면 다시 그린다
+    im.onerror = () => { im.failed = true; };
+    im.src = url;
+    locTiles.set(url, im);
+    if (locTiles.size > 400) locTiles.delete(locTiles.keys().next().value);
+  }
+  return im;
+}
+function drawLocTiles(c, hdg, fly) {
+  const cv = $('locator-cv'), box = $('locator');
+  const W = Math.max(1, Math.round(box.clientWidth * devicePixelRatio)), H = Math.max(1, Math.round(box.clientHeight * devicePixelRatio));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d');
+  g.fillStyle = state.ground === 'dark' ? '#1d2327' : '#dfe4e6'; g.fillRect(0, 0, W, H);
+  // 기기 픽셀 기준 확대 수준: 짧은 변에 구역이 다 들어오게. 정수 단계 위로 받아 줄여 그리면 또렷하다
+  const center = frame.toLonLat(c.x, c.z);
+  const zf = THREE.MathUtils.clamp(Math.log2(156543.03 * Math.cos(THREE.MathUtils.degToRad(center.lat)) * Math.min(W, H) / (state.size * 1.1)), 2, 19);
+  const z = Math.min(locSrc().maxZ, Math.ceil(zf - 0.05)), k = 2 ** (zf - z);
+  const cx = mercX(center.lon, z), cy = mercY(center.lat, z);
+  locView = { cx, cy, z, k, W, H };
+  const x0 = cx - W / 2 / k, y0 = cy - H / 2 / k, x1 = cx + W / 2 / k, y1 = cy + H / 2 / k, n = 2 ** z;
+  g.imageSmoothingQuality = 'high';
+  g.filter = locSrc().filter || 'none';
+  for (let ty = Math.floor(y0 / TILE); ty <= Math.floor(y1 / TILE); ty++) {
+    if (ty < 0 || ty >= n) continue;
+    for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++) {
+      const wx = ((tx % n) + n) % n, dx = (tx * TILE - x0) * k, dy = (ty * TILE - y0) * k, ds = TILE * k + 0.5;
+      const im = locTile(locTileUrl(z, wx, ty));
+      if (im.complete && im.naturalWidth) { g.drawImage(im, dx, dy, ds, ds); continue; }
+      // 아직 안 왔거나 없는 타일: 한두 단계 위(덜 자세한) 그림의 같은 부분을 키워 채운다
+      for (let d = 1; d <= 3 && z - d >= 0; d++) {
+        const p = locTile(locTileUrl(z - d, wx >> d, ty >> d));
+        if (!(p.complete && p.naturalWidth)) continue;
+        const sub = TILE / 2 ** d;
+        g.drawImage(p, (wx - ((wx >> d) << d)) * sub, (ty - ((ty >> d) << d)) * sub, sub, sub, dx, dy, ds, ds);
+        break;
+      }
+    }
+  }
+  g.filter = 'none';
+  const toPx = (lat, lon) => [(mercX(lon, z) - x0) * k, (mercY(lat, z) - y0) * k];
+  const D = devicePixelRatio;
+  // 3D 구역 테두리
+  const b = regionSWNE(), [ax, ay] = toPx(b.north, b.west), [bx, by] = toPx(b.south, b.east);
+  g.setLineDash([6 * D, 4 * D]); g.lineWidth = 1.5 * D; g.strokeStyle = '#e5383b'; g.strokeRect(ax, ay, bx - ax, by - ay); g.setLineDash([]);
+  // 지금 보는 곳(보라)·기체(주황)와 방향
+  const [px, py] = toPx(center.lat, center.lon), col = fly ? '#ff8f1f' : '#7c4dff';
+  g.save(); g.translate(px, py); g.rotate(THREE.MathUtils.degToRad(hdg)); g.scale(D, D);
+  g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 19, -Math.PI / 2 - 0.6, -Math.PI / 2 + 0.6); g.closePath(); g.fillStyle = col + '73'; g.fill();
+  g.beginPath(); g.arc(0, 0, 6, 0, Math.PI * 2); g.fillStyle = col; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+  g.restore();
+  // 내 위치(파랑)
+  if (myLoc.lat != null) {
+    const [mx, my] = toPx(myLoc.lat, myLoc.lon);
+    g.beginPath(); g.arc(mx, my, 7 * D, 0, Math.PI * 2); g.fillStyle = '#2B7BD6'; g.fill(); g.lineWidth = 3 * D; g.strokeStyle = '#fff'; g.stroke();
+  }
+  // 출처(지도 타일 이용 조건)
+  g.font = `${9 * D}px sans-serif`; g.textAlign = 'right'; g.textBaseline = 'bottom';
+  const credit = locSrc().credit;
+  g.fillStyle = '#fffc'; const tw = g.measureText(credit).width; g.fillRect(W - tw - 6 * D, H - 13 * D, tw + 6 * D, 13 * D);
+  g.fillStyle = '#333'; g.fillText(credit, W - 3 * D, H - 2 * D);
+}
+/** 위치 지도를 누른 곳으로 3D 화면을 옮긴다(구역 밖이면 그곳에 새로 만든다) */
+function locGo(lat, lon) {
+  if (flight?.active) return;
+  const p = frame.toLocal(lon, lat);
+  if (!frame.contains(p.x, p.z)) { state.lat = lat; state.lon = lon; state.placeName = ''; generate(); return; }
+  const d = new THREE.Vector3(p.x - controls.target.x, 0, p.z - controls.target.z);
+  controls.target.add(d); camera.position.add(d); controls.update();
+}
+$('locator-cv').addEventListener('click', (e) => {
+  if (!frame) return;
+  const r = e.currentTarget.getBoundingClientRect(), v = locView;
+  if (!v) return;
+  const wx = v.cx + ((e.clientX - r.left) / r.width * v.W - v.W / 2) / v.k, wy = v.cy + ((e.clientY - r.top) / r.height * v.H - v.H / 2) / v.k;
+  locGo(unMercLat(wy, v.z), unMercLon(wx, v.z));
+});
+$('locator-full').addEventListener('click', (e) => { e.stopPropagation(); toggleFullscreen($('locator')); e.currentTarget.blur(); });
+$('locator-toggle').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const off = $('locator').classList.toggle('off');
+  localStorage.setItem(LOC_PREF, off ? '0' : '1');
+  e.currentTarget.textContent = off ? '🗺' : '−';
+  locKey = '';
+  if (!off && locMap) requestAnimationFrame(() => { const b = $('locator'); locMap.setSize(new window.naver.maps.Size(b.clientWidth, b.clientHeight)); locRegion(); });
+});
 // ── 나침반: 화면 위쪽이 가리키는 방위만큼 돌고, 내려다보는 각도만큼 눕는다 ──
 const _cdir = new THREE.Vector3();
 let compassLast = '';
@@ -1286,6 +1847,7 @@ function updateCompass() {
   const hdg = (THREE.MathUtils.radToDeg(Math.atan2(fwd.x, -fwd.z)) + 360) % 360;
   const tilt = THREE.MathUtils.clamp(90 - THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(-_cdir.y, -1, 1))), 0, 90);
   const key = `${hdg.toFixed(1)}|${tilt.toFixed(0)}`;
+  updateLocator(hdg);
   if (key === compassLast) return;
   compassLast = key;
   $('compass-dial').style.transform = `rotateX(${(90 - Math.max(tilt, 25)) * 0.55}deg) rotate(${-hdg}deg)`;
@@ -1495,6 +2057,60 @@ function placeMyMarker() {
   myMarker.userData.acc.scale.setScalar(a);
   myMarker.userData.cone.visible = myLoc.heading != null;
   if (myLoc.heading != null) myMarker.userData.cone.rotation.z = -THREE.MathUtils.degToRad(myLoc.heading);
+  placeMyOnNaver();
+  locKey = '';
+}
+/** 구글 2D 지도에도 내 위치: 파란 점 + 정확도 원 + 방향 화살표 */
+function placeMyOnGoogle() {
+  if (!gMap || myLoc.lat == null) return;
+  const g = window.google.maps, ll = { lat: myLoc.lat, lng: myLoc.lon };
+  const first = !gMy;
+  gMy ??= {
+    acc: new g.Circle({ map: gMap, fillColor: '#2B7BD6', fillOpacity: 0.14, strokeColor: '#2B7BD6', strokeOpacity: 0.45, strokeWeight: 1, clickable: false }),
+    dot: new g.Marker({ map: gMap, clickable: false, zIndex: 999, title: '내 위치' }),
+  };
+  gMy.acc.setCenter(ll);
+  gMy.acc.setRadius(THREE.MathUtils.clamp(myLoc.acc || 20, 5, 2000));
+  gMy.dot.setPosition(ll);
+  gMy.dot.setIcon(myLoc.heading != null
+    ? { path: g.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, rotation: myLoc.heading, fillColor: '#2B7BD6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 }
+    : { path: g.SymbolPath.CIRCLE, scale: 7, fillColor: '#2B7BD6', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 });
+  if (nvActive && cur2d === 'google' && myLoc.on && $('near-follow').checked && (first || !gMap.getBounds()?.contains(ll))) gMap.panTo(ll);
+}
+// ── 내 위치를 네이버 지도(2D 지도 · 위치 지도)에도: 파란 점 + 정확도 원 + 바라보는 방향 ──
+const myNv = new Map(); // 네이버 지도 → { dot, acc }
+let myNvLast = 0, myNvTimer = 0;
+function myNvHtml(h) {
+  const cone = h != null ? `<path d="M0,0 L-12,-18 A21,21 0 0 1 12,-18 Z" fill="#2B7BD6" fill-opacity=".35" transform="rotate(${Math.round(h)})"/>` : '';
+  return `<div style="width:44px;height:44px"><svg viewBox="-22 -22 44 44" width="44" height="44">${cone}<circle r="7.5" fill="#2B7BD6" stroke="#fff" stroke-width="3"/></svg></div>`;
+}
+function placeMyOnNaver(now) {
+  if (myLoc.lat == null) return;
+  // 방향 센서는 초당 수십 번 오므로 0.15초에 한 번만 다시 그린다
+  const t = performance.now();
+  if (!now && t - myNvLast < 150) { clearTimeout(myNvTimer); myNvTimer = setTimeout(() => placeMyOnNaver(true), 160); return; }
+  myNvLast = t;
+  placeMyOnGoogle();
+  if (!window.naver?.maps) return;
+  const N = window.naver.maps, ll = new N.LatLng(myLoc.lat, myLoc.lon);
+  for (const m of [nvMap, locMap]) {
+    if (!m) continue;
+    let o = myNv.get(m);
+    const first = !o;
+    if (!o) {
+      o = {
+        acc: new N.Circle({ map: m, center: ll, radius: 20, fillColor: '#2B7BD6', fillOpacity: 0.14, strokeColor: '#2B7BD6', strokeOpacity: 0.45, strokeWeight: 1, clickable: false }),
+        dot: new N.Marker({ map: m, position: ll, clickable: false, zIndex: 300, title: '내 위치', icon: { content: myNvHtml(myLoc.heading), anchor: new N.Point(22, 22) } }),
+      };
+      myNv.set(m, o);
+    }
+    o.acc.setCenter(ll);
+    o.acc.setRadius(THREE.MathUtils.clamp(myLoc.acc || 20, 5, 2000));
+    o.dot.setPosition(ll);
+    o.dot.setIcon({ content: myNvHtml(myLoc.heading), anchor: new N.Point(22, 22) });
+    // 2D 지도: 위치 추적 중(따라가기)이면 내 위치가 화면 밖으로 나갈 때 따라간다
+    if (m === nvMap && nvActive && cur2d === 'naver' && myLoc.on && $('near-follow').checked && (first || !m.getBounds().hasLatLng(ll))) m.panTo(ll);
+  }
 }
 function tickMyMarker() {
   if (!myMarker.visible) return;
@@ -1788,13 +2404,22 @@ $('ground').addEventListener('change', () => { state.ground = $('ground').value;
 $('labels').addEventListener('change', () => { state.labels = $('labels').checked; $('label-lang').disabled = !state.labels; rerenderGround(); });
 $('label-lang').addEventListener('change', () => { state.labelLang = $('label-lang').value; rerenderGround(); });
 $('map-source').addEventListener('change', () => { state.mapSource = $('map-source').value; rerenderGround(); });
-/** 건물 표시: '3d' 입체 · '2d' 지도책처럼 납작한 윤곽 · 'off' */
+/** 건물 표시: '3d' 입체 · '2d' 네이버 2D 지도(키가 없으면 지도책처럼 납작한 윤곽) · 'off' */
 let groundBefore2d = null;
 function setBuildingMode(mode, quiet) {
   const prev = state.bmode;
+  const wasNv = nvActive;
   state.bmode = mode;
   state.buildings = mode !== 'off';
   $('bmode').value = mode;
+  if (mode === '2d' && map2dOk()) {
+    // 네이버 2D 지도가 가운데 화면을 덮는다. 아래 3D는 그대로 둔다(3D로 돌아오면 바로 보이게)
+    if (!wasNv) showNaver2D(true, quiet);
+    if (blayer?.mesh) blayer.mesh.visible = true;
+    syncHash();
+    return;
+  }
+  if (wasNv) showNaver2D(false);
   if (mode === '2d' && prev !== '2d' && state.ground === 'photo') {
     groundBefore2d = 'photo';
     state.ground = 'map'; $('ground').value = 'map'; rerenderGround();
@@ -1804,7 +2429,7 @@ function setBuildingMode(mode, quiet) {
     state.ground = groundBefore2d; $('ground').value = groundBefore2d; rerenderGround();
     groundBefore2d = null;
   }
-  if (mode !== 'off' && prev !== mode && (mode === '2d' || prev === '2d')) {
+  if (mode !== 'off' && prev !== mode && (mode === '2d' || prev === '2d') && !wasNv) {
     buildBuildings();
     refreshPaintUI();
     for (const k of ['tour', 'store', 'med', 'bus', 'subway']) if (layerOn(k)) enableLayer(k, true); // 아이콘 높이 다시
@@ -1833,8 +2458,38 @@ $('sun-az').addEventListener('input', () => { state.sunAz = +$('sun-az').value; 
 $('generate').addEventListener('click', () => generate());
 $('view-toggle').addEventListener('click', () => setView2D(!state.view2d));
 $('fit-width').addEventListener('click', fitWidth);
+/** 전체화면: 같은 요소면 끄고, 아니면 그 요소를 꽉 채운다(지도 화면 · 거리뷰).
+ *  브라우저가 막으면(아이폰 Safari 등) 창 안에서 꽉 채우는 것으로 대신한다 */
+let fakeFs = null;
+const currentFs = () => document.fullscreenElement || fakeFs;
+function setFakeFs(el) {
+  fakeFs?.classList.remove('fs-fake');
+  fakeFs = el;
+  el?.classList.add('fs-fake');
+  onFsChange();
+}
+function toggleFullscreen(el) {
+  if (currentFs() === el) { if (fakeFs) setFakeFs(null); else document.exitFullscreen(); return; }
+  if (fakeFs) setFakeFs(null);
+  const go = () => (el.requestFullscreen ? el.requestFullscreen().catch(() => setFakeFs(el)) : setFakeFs(el));
+  if (document.fullscreenElement) document.exitFullscreen().then(go); else go();
+}
+function onFsChange() {
+  const fs = currentFs();
+  $('fullscreen-btn').setAttribute('aria-pressed', String(fs === viewport));
+  $('nv2d-full').textContent = fs === viewport ? '⛶ 전체화면 끝' : '⛶ 전체화면';
+  $('sv-full').setAttribute('aria-pressed', String(fs === $('sv-panel')));
+  // 크기가 바뀌었으니 거리뷰·네이버 지도도 다시 맞춘다
+  setTimeout(() => { sv.fit(); nvFit(); locResize(); }, 120);
+  $('locator-full').textContent = fs === $('locator') ? '✕' : '⤢';
+  $('locator-full').title = fs === $('locator') ? '작게 (Esc)' : '위치 지도를 전체화면으로 크게 보기';
+  if (fs) setStatus('전체화면입니다. Esc를 누르면 돌아와요.');
+}
+document.addEventListener('fullscreenchange', onFsChange);
+// 창 안 전체화면은 Esc로 끝낸다(거리뷰 닫기 같은 다른 Esc 동작보다 먼저)
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && fakeFs) { setFakeFs(null); e.fsHandled = true; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 $('fullscreen-btn').addEventListener('click', () => {
-  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => setStatus('이 브라우저는 전체화면을 지원하지 않습니다.'));
+  toggleFullscreen(viewport);
 });
 $('photo-btn').addEventListener('click', openPhotos);
 $('left-toggle').addEventListener('click', () => { const closed = document.body.classList.toggle('left-closed'); $('left-toggle').setAttribute('aria-expanded', String(!closed)); });
@@ -1853,7 +2508,7 @@ async function rerenderGround() {
   if (!groundMesh) return;
   setStatus(t('st.ground'), true);
   const my = (groundBusy = {});
-  try { await applyGround(); if (my === groundBusy) setStatus(t('st.done', { n: (vec?.buildings.length ?? 0).toLocaleString() })); }
+  try { await applyGround(); if (my === groundBusy) setStatus(groundNote || t('st.done', { n: (vec?.buildings.length ?? 0).toLocaleString() })); }
   catch (e) { setStatus(`오류: ${e.message}`); }
 }
 function refreshHeights() {
@@ -2006,6 +2661,10 @@ $('cheer-send').addEventListener('click', async () => {
 })();
 
 function afterStatus() {
+  initLocator();
+  // 주소의 b=2d로 열었으면 네이버 2D 지도로 (먼저 납작하게 만든 건물은 3D로 다시)
+  syncProvUi();
+  if (state.bmode === '2d' && map2dOk() && !nvActive) { showNaver2D(true, true); if (blayer) { buildBuildings(); refreshPaintUI(); } }
   $('map-source').querySelector('[value="vworld"]').disabled = !statusCache.vworldTiles;
   $('map-source').querySelector('[value="naver"]').disabled = !statusCache.naverMap;
   const rows = [
@@ -2018,6 +2677,7 @@ function afterStatus() {
     ['버스', statusCache.bus ? '서울 버스정보 (실시간 도착)' : 'OpenStreetMap 정류장·노선 (키: 서울 버스)'],
     ['지하철', statusCache.subwayLive ? 'OpenStreetMap 역·노선 + 서울 실시간 지하철' : 'OpenStreetMap 역·노선 (키: 서울 실시간 지하철)'],
     ['길찾기', statusCache.naverRoute ? '네이버 (자동차) · OSRM (도보)' : 'OSRM (OpenStreetMap)'],
+    ['2D 지도', statusCache.googleMap ? '구글 지도 (네이버 지도로 바꿀 수 있음)' : statusCache.naverPano ? '네이버 지도 (키: 구글 지도)' : '지도책 모양 (키: 구글·네이버)'],
     ['거리 사진', statusCache.naverPano ? '네이버 파노라마' : '외부 지도 링크'],
     ['서버', statusCache.feedback ? '연결됨 (의견·방문자)' : '없음 — node server.mjs 로 열어 주세요'],
   ];
@@ -2272,7 +2932,7 @@ async function execute(actions) {
         case 'buildings': {
           const mode = a.text === '2d' || a.text === '3d' ? a.text : onOff(val) ? (state.bmode === 'off' ? '3d' : state.bmode) : 'off';
           setBuildingMode(mode);
-          out.push(mode === 'off' ? '건물을 숨겼어요.' : mode === '2d' ? '건물을 2D 지도책 모양으로 바꿨어요.' : '건물을 3D 입체로 보여요.');
+          out.push(mode === 'off' ? '건물을 숨겼어요.' : mode === '2d' ? (nvActive ? `2D ${cur2d === 'naver' ? '네이버' : '구글'} 지도로 보여요.` : '건물을 2D 지도책 모양으로 바꿨어요.') : '건물을 3D 입체로 보여요.');
           break;
         }
         case 'shadows': state.shadows = onOff(val); $('shadows').checked = state.shadows; updateSun(); out.push(`그림자를 ${state.shadows ? '켰어요' : '껐어요'}.`); break;
@@ -2365,7 +3025,7 @@ applyI18n();
 if (innerWidth <= 680) { document.body.classList.add('left-closed'); setAssistant(false, false); }
 else if (localStorage.getItem('rea3d.assistant') === 'closed') setAssistant(false, false);
 const chat = new ChatPanel({ execute, getState });
-if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; } };
+if (/[?&]debug\b/.test(location.search)) window.__app = { scene, renderer, get groundMesh() { return groundMesh; }, get groundTex() { return groundTex; }, state, controls, persp, sv, heightAt, flight, get frame() { return frame; }, get vec() { return vec; }, get layer() { return blayer; }, startFlight };
 renderAssetList();
 resize();
 generate({ keepCamera: false });

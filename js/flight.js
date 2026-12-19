@@ -1,5 +1,6 @@
 // 비행 모드: 경비행기(간단한 비행 물리) · 드론(제자리 비행). 지면·건물 충돌, 계기 HUD, 따라가기/조종석 카메라.
-// 구역 끝에 다가가면 onEdge()로 앞쪽 구역을 새로 만들게 하고, 그동안은 멈춘다.
+// 구역 중간쯤(45%)을 지나면 onPrefetch()로 앞쪽 구역을 뒤에서 미리 만들게 하고,
+// 구역 끝(80%)에서 onEdge()로 바꾼다. 미리 만든 구역이 있으면 멈춤 없이 바로 바뀐다.
 import * as THREE from 'three';
 
 const G = 9.81;
@@ -168,6 +169,7 @@ export class Flight {
     this.sink = 0;
     this.vel.set(0, 0, 0);
     this.onGround = false;
+    this.setLanded(false);
     this.camPos = null;
     this.msg('');
   }
@@ -200,6 +202,15 @@ export class Flight {
     else if (k === 'Equal' || k === 'NumpadAdd') this.setTarget(this.targetKmh + 10, true);
     else if (k === 'Minus' || k === 'NumpadSubtract') this.setTarget(this.targetKmh - 10, true);
     else if (k === 'KeyT' && this.kind === 'plane') this.setHold(!this.hold);
+    else if (k === 'KeyV' && this.landed) this.onStreetView?.();
+  }
+  /** 멈춰 선 채 땅·옥상에 내려앉았는지. 바뀔 때만 onLand(landed, pos, pan°)를 부른다 */
+  setLanded(on) {
+    if (this.landed === on) return;
+    this.landed = on;
+    const f = FWD.clone().applyQuaternion(this.q);
+    const pan = (THREE.MathUtils.radToDeg(Math.atan2(f.x, -f.z)) + 360) % 360; // 북쪽 0°, 시계 방향
+    this.onLand?.(on, this.pos.clone(), pan);
   }
   get speedRange() { return this.kind === 'plane' ? [80, 250] : [10, 120]; }
   get targetKmh() { return this.target?.[this.kind] ?? 0; }
@@ -236,7 +247,8 @@ export class Flight {
       const n = Math.ceil(dt / 0.01);
       for (let i = 0; i < n; i++) (this.kind === 'plane' ? this.stepPlane : this.stepDrone).call(this, dt / n);
       this.checkEdge();
-    }
+      this.setLanded(this.onGround && this.speed < (this.kind === 'plane' ? 2 : 0.8));
+    } else if (this.crashed) this.setLanded(false);
     this.model.position.copy(this.pos);
     this.model.quaternion.copy(this.q);
     this.updateCamera(dt);
@@ -317,6 +329,11 @@ export class Flight {
       if (this.pos.y > top - 3) this.pos.y = top + this.model.userData.gear;
       else { this.pos.addScaledVector(this.vel, -dt * 1.5); this.vel.multiplyScalar(-0.3); this.msg('건물에 부딪혔어요', 1.2); }
     }
+    // 땅이나 옥상에 내려앉았는지 (착륙하면 그 자리 거리뷰를 볼 수 있다)
+    const roof = top != null ? top + this.model.userData.gear : -Infinity;
+    const wasGround = this.onGround;
+    this.onGround = this.pos.y <= Math.max(gy, roof) + 0.05;
+    if (this.onGround && !wasGround) this.msg('착륙했습니다 🚁 (V 거리뷰 · ↑ 이륙)', 2.5);
   }
 
   collide(f, u) {
@@ -330,7 +347,7 @@ export class Flight {
       const roll = Math.abs(Math.asin(THREE.MathUtils.clamp(RIGHT.clone().applyQuaternion(this.q).y, -1, 1)));
       if (!this.onGround && (vs < -5.5 || roll > 0.35 || f.y < -0.25 || this.speed > 55)) return this.crash(vs < -5.5 ? '너무 빠르게 내려앉아 추락했습니다' : '기체가 기운 채 땅에 닿아 추락했습니다');
       if (this.onGround && this.speed > 8 && Math.abs(gy - (this._lastGy ?? gy)) > 1.5) return this.crash('지면에 걸려 넘어졌습니다');
-      if (!this.onGround) this.msg(this.speed < 30 ? '착륙했습니다 ✈ (W 가속 · ↓ 이륙)' : '땅에 닿았습니다', 2.5);
+      if (!this.onGround) this.msg(this.speed < 30 ? '착륙했습니다 ✈ (멈추면 V 거리뷰 · W 가속 · ↓ 이륙)' : '땅에 닿았습니다', 2.5);
       this.onGround = true;
       this.pos.y = floor;
       this.sink = 0;
@@ -356,10 +373,21 @@ export class Flight {
   checkEdge() {
     const f = this.frame();
     if (!f || this.loading || !this.onEdge) return;
+    // 미리 만들기: 중간을 지나면 한 번, 그 뒤 방향을 크게(35° 넘게) 틀면 다시
+    if (this.onPrefetch && (Math.abs(this.pos.x) > f.half * 0.45 || Math.abs(this.pos.z) > f.half * 0.45)) {
+      const d = this.dirFlat(), now = performance.now();
+      const turned = this._preFrame === f && this._preDir && this._preDir.dot(d) < Math.cos(THREE.MathUtils.degToRad(35));
+      if ((this._preFrame !== f || turned) && now - (this._preAt || 0) > 3000) {
+        this._preFrame = f; this._preDir = d.clone(); this._preAt = now;
+        this.onPrefetch(this.pos.clone(), d);
+      }
+    }
     const lim = f.half * 0.8;
     if (Math.abs(this.pos.x) < lim && Math.abs(this.pos.z) < lim) return;
     this.loading = true;
-    this.msg('다음 구역을 불러오는 중… (잠시 멈춤)');
+    const t0 = performance.now();
+    // 미리 만든 구역으로 바로 바뀌면 안내를 띄우지 않는다(잠깐이라도 걸리면 그때 띄움)
+    const note = setTimeout(() => this.msg('다음 구역을 불러오는 중… (잠시 멈춤)'), 250);
     const keepAgl = this.pos.y - this.heightAt(this.pos.x, this.pos.z);
     this.onEdge(this.pos.clone(), this.dirFlat()).then((p) => {
       if (p) {
@@ -371,8 +399,11 @@ export class Flight {
         const d = this.dirFlat();
         this.startAt = V(p.x, 0, p.z); this.startAt.heading = Math.atan2(d.x, -d.z);
       }
+      clearTimeout(note);
       this.msg('', 0);
-    }).catch((e) => this.msg(`다음 구역을 불러오지 못했습니다: ${e.message}`, 4)).finally(() => { this.loading = false; });
+      this.lastEdgeMs = Math.round(performance.now() - t0);
+      console.info(`[flight] 구역 전환 ${this.lastEdgeMs} ms`);
+    }).catch((e) => { clearTimeout(note); this.msg(`다음 구역을 불러오지 못했습니다: ${e.message}`, 4); }).finally(() => { this.loading = false; });
   }
 
   updateCamera(dt) {

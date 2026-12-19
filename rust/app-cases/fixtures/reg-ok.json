@@ -1,0 +1,1 @@
+{"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE."}, "body": {"items": {"item": {"bldNm": "서울특별시청 ", "dongNm": " ", "mainPurpsCdNm": "업무시설", "etcPurps": "청사", "grndFlrCnt": "13", "ugrndFlrCnt": "5", "heit": "68.6", "totArea": "90787.3", "useAprDay": "20120831", "strctCdNm": "철골철근콘크리트구조", "platPlc": "서울특별시 중구 태평로1가 31번지"}}, "totalCount": 1}}}

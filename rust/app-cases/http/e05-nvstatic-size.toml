@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/nvstatic?maptype=satellite&level=16&w=2000&h=512&center=126.978%2C37.5665"
+
+[response]
+status = 400
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

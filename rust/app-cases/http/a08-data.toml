@@ -1,0 +1,7 @@
+[request]
+method = "GET"
+path = "/data/visitors.json"
+
+[response]
+status = 403
+optional_headers = []
