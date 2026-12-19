@@ -18,6 +18,20 @@ use tauri_plugin_opener::OpenerExt;
 
 const PREFERRED_PORT: u16 = 5173;
 
+/// 점검용(MAP3D_DIAG=1): 화면의 오류·거부된 약속·console.error와 화면 그리기 횟수를 의견 파일(data/feedback.jsonl, lang "diag")로 보낸다.
+const DIAG_SCRIPT: &str = r#"(() => {
+  if (window.__map3dDiag) return; window.__map3dDiag = true;
+  const send = (t) => { try { fetch('/api/feedback', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ('[diag] ' + t).slice(0, 490), lang: 'diag' }) }); } catch (e) {} };
+  addEventListener('error', (e) => send('error ' + e.message + ' @' + (e.filename || '') + ':' + e.lineno + ':' + e.colno + ' ' + ((e.error && e.error.stack) || '')), true);
+  addEventListener('unhandledrejection', (e) => send('rejection ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+  const ce = console.error.bind(console); console.error = (...a) => { send('console.error ' + a.map((x) => (x && x.stack) || String(x)).join(' ')); ce(...a); };
+  const cw = console.warn.bind(console); console.warn = (...a) => { send('console.warn ' + a.map((x) => (x && x.stack) || String(x)).join(' ')); cw(...a); };
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.tagName === 'SCRIPT' && /naver/.test(n.src || '')) { const u = String(n.src).replace(/(ncpKeyId|clientId)=[^&]+/g, '$1=_').slice(0, 160); n.addEventListener('load', () => send('script ok ' + u)); n.addEventListener('error', () => send('script FAIL ' + u)); } }).observe(document, { childList: true, subtree: true });
+  setTimeout(() => send('naver state maps=' + !!(window.naver && window.naver.maps) + ' ua=' + navigator.userAgent + ' href=' + location.href), 9000);
+  const raf = window.requestAnimationFrame.bind(window); let frames = 0; window.requestAnimationFrame = (f) => raf((t) => { frames++; f(t); });
+  let beats = 0; const beat = setInterval(() => { send('alive t=' + Math.round(performance.now()) + ' frames=' + frames + ' visible=' + document.visibilityState + ' focus=' + document.hasFocus()); if (++beats >= 8) clearInterval(beat); }, 4000);
+})();"#;
+
 /// 켜진 서버와 창의 상태.
 struct Studio {
     port: u16,
@@ -132,6 +146,11 @@ fn create_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                     .open_url(url.as_str(), None::<&str>);
             }
             tauri::webview::NewWindowResponse::Deny
+        })
+        .initialization_script(if std::env::var_os("MAP3D_DIAG").is_some() {
+            DIAG_SCRIPT
+        } else {
+            ""
         })
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Finished {
@@ -318,7 +337,11 @@ fn on_menu(app: &AppHandle, id: &str) {
                 .opener()
                 .open_path(studio.settings_dir.to_string_lossy(), None::<&str>);
         }
-        "relaunch" => app.restart(),
+        "relaunch" => {
+            // 한 번만 실행 잠금을 먼저 푼다: 그대로 두면 새로 뜬 앱이 꺼지는 중인 이 앱을 보고 스스로 끝나 아무 창도 남지 않는다
+            tauri_plugin_single_instance::destroy(app);
+            app.restart()
+        }
         "reload" => {
             if let Some(w) = window {
                 let _ = w.eval("location.reload()");

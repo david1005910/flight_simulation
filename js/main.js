@@ -271,6 +271,7 @@ function setGroundTex({ tex, credit, note }) {
   groundMesh.material.map = tex;
   groundMesh.material.emissiveMap = tex;
   groundMesh.material.needsUpdate = true;
+  updateRoofs();
   groundCredit = credit;
   updateCredits();
   groundNote = note === 'groundFallback' ? '벡터 지도를 그리지 못해 래스터 지도로 대신했습니다.'
@@ -286,6 +287,9 @@ function updateCredits() {
   $('credits').textContent = parts.filter(Boolean).join(' · ');
 }
 
+/** 옥상에 바닥 위성사진을 입힌다(바닥이 위성지도일 때만) */
+function updateRoofs() { blayer?.setRoofMap(groundTex, frame?.half, state.ground === 'photo'); }
+
 let bLabels = null;
 function buildBuildings() {
   const old = blayer;
@@ -298,6 +302,7 @@ function adoptBuildings(nb, old = null) {
   blayer = nb;
   if (blayer?.mesh) { blayer.mesh.visible = state.buildings; world.add(blayer.mesh); }
   if (blayer) updateSun();
+  updateRoofs();
   if (blayer) {
     blayer.usageOn = state.usage;
     blayer.usageEnabled = old?.usageEnabled || new Set(USAGE.map((u) => u.id));
@@ -652,7 +657,7 @@ renderer.setAnimationLoop(() => {
   if (flight?.active) flight.update(fdt); else controls.update();
   blayer?.tick(performance.now() / 1000);
   busRoute.tick(fdt ?? 0.016);
-  updateCompass();
+  try { updateCompass(); } catch (e) { console.error(e); } // 나침반·위치 지도에서 오류가 나도 3D 그리기는 멈추지 않는다
   tickMyMarker();
   if (targetMarker.visible) {
     const d = state.view2d ? frame.size / ortho.zoom / 3 : camera.position.distanceTo(targetMarker.position);
@@ -1701,7 +1706,7 @@ function locResize() {
 function locRegion() {
   locKey = '';
   // 한국 밖은 네이버 지도가 비어 있으니 지면 그림으로 그린다
-  locNaver = !!locMap && inKorea(state.lat, state.lon);
+  locNaver = !!locMap && !naverMapBroken && inKorea(state.lat, state.lon);
   $('locator').classList.toggle('naver', locNaver);
   if (!locNaver || !frame) return;
   const N = window.naver.maps;
@@ -1709,6 +1714,8 @@ function locRegion() {
   locRect.setBounds(new N.LatLngBounds(new N.LatLng(sw.lat, sw.lon), new N.LatLng(ne.lat, ne.lon)));
   locMap.setZoom(locZoom());
 }
+let naverMapBroken = false; // 네이버 지도 SDK가 실패하면(인증 실패 등) 위치 지도는 지면 그림으로만 그린다
+window.navermap_authFailure = () => { naverMapBroken = true; locNaver = false; locKey = ''; $('locator')?.classList.remove('naver'); console.warn('네이버 지도 인증 실패: 이 주소가 네이버 클라우드에 등록돼 있는지 확인하세요', location.origin); };
 function updateLocator(hdg) {
   const box = $('locator');
   if (!frame || nvActive || box.classList.contains('off')) return;
@@ -1720,12 +1727,20 @@ function updateLocator(hdg) {
   if (key === locKey) return;
   locKey = key;
   if (locNaver) {
-    const N = window.naver.maps, ll = frame.toLonLat(c.x, c.z), pos = new N.LatLng(ll.lat, ll.lon);
-    locMark.setPosition(pos);
-    locMark.setIcon({ content: locMarkHtml(hdg, fly), anchor: new N.Point(20, 20) });
-    // 작을 때는 늘 가운데, 크게 볼 때는 손으로 옮길 수 있게 화면 밖으로 나갈 때만 따라간다
-    if (!locBig() || !locMap.getBounds().hasLatLng(pos)) locMap.setCenter(pos);
-    return;
+    try {
+      const N = window.naver.maps, ll = frame.toLonLat(c.x, c.z), pos = new N.LatLng(ll.lat, ll.lon);
+      locMark.setPosition(pos);
+      locMark.setIcon({ content: locMarkHtml(hdg, fly), anchor: new N.Point(20, 20) });
+      // 작을 때는 늘 가운데, 크게 볼 때는 손으로 옮길 수 있게 화면 밖으로 나갈 때만 따라간다
+      if (!locBig() || !locMap.getBounds().hasLatLng(pos)) locMap.setCenter(pos);
+      return;
+    } catch (e) {
+      // 네이버 지도가 제대로 뜨지 않았으면(인증 실패 등) 지면 그림으로 바꾼다: 여기서 오류가 나면 3D 그리기까지 멈춘다
+      console.warn('네이버 위치 지도를 쓸 수 없어 지면 그림으로 바꿉니다', e);
+      naverMapBroken = true;
+      locNaver = false;
+      $('locator').classList.remove('naver');
+    }
   }
   drawLocTiles(c, hdg, fly);
 }
@@ -1744,7 +1759,8 @@ const LOC_SRC = {
   map: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap' },
   dark: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, maxZ: 19, credit: '© OpenStreetMap', filter: 'invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9)' },
 };
-const locSrc = () => LOC_SRC[state.ground] || LOC_SRC.map;
+// 위치 지도는 지면이 위성지도여도 일반 2D 지도로 그린다(길·이름을 알아보기 쉽게). 다크 지면만 어둡게
+const locSrc = () => (state.ground === 'dark' ? LOC_SRC.dark : LOC_SRC.map);
 function locTileUrl(z, x, y) { return locSrc().url(z, x, y); }
 function locTile(url) {
   let im = locTiles.get(url);

@@ -232,13 +232,17 @@ function facadeMaterial(uniforms) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aInfo;\nattribute float aSel;\nattribute vec2 aStyle;\nvarying vec2 vStyle;\nvarying float vSel;\nvarying vec4 vInfo;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo;\nvStyle = aStyle;\nvSel = aSel;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aInfo;\nattribute float aSel;\nattribute vec2 aStyle;\nvarying vec2 vStyle;\nvarying float vSel;\nvarying vec4 vInfo;\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying vec2 vLPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo;\nvStyle = aStyle;\nvSel = aSel;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);\nvLPos = transformed.xz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
 uniform float uNight;
 uniform float uTime;
 uniform float uUsage; // 건물 용도 색 보기: 창 무늬를 옅게, 제 색으로 살짝 빛나게
+uniform sampler2D uRoofMap; // 바닥 위성사진: 옥상에 그 자리의 실제 지붕 모습을 입힌다
+uniform float uRoofOn;
+uniform float uHalf;
+varying vec2 vLPos;
 varying float vSel;
 varying vec2 vStyle;
 varying vec4 vInfo;
@@ -247,6 +251,7 @@ varying vec3 vWNorm;
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float winGlow = 0.0;
+vec3 roofPhoto = vec3(0.0);
 if (vInfo.w < 2.5) {
   vec3 n = normalize(vWNorm);
   float h = vWPos.y - vInfo.x, H = vInfo.y - vInfo.x, fh = max(vInfo.z, 2.5);
@@ -293,6 +298,10 @@ if (vInfo.w < 2.5) {
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.08 + 0.04, top);
     // 밤: 창 일부에 따뜻한 불빛
     winGlow = win * step(0.45, rnd) * uNight * (0.6 + 0.4 * hash2(floor(vec2(u, v)) + 7.7));
+  } else if (uRoofOn > 0.5 && vSel < 0.5 && uUsage < 0.5 && n.y > 0.25) {
+    // 옥상: 그 자리 위성사진(바닥과 같은 좌표) — 건물마다 실제 지붕 색·설비·옥상 정원이 보인다
+    roofPhoto = texture2D(uRoofMap, vec2((vLPos.x + uHalf) / (2.0 * uHalf), (uHalf - vLPos.y) / (2.0 * uHalf))).rgb;
+    diffuseColor.rgb = roofPhoto * 0.9;
   } else if (vSel < 0.5 && vStyle.x > 2.5 && vInfo.w > 0.5 && vInfo.w < 1.5 && n.y > 0.25) {
     // 작은 집의 경사 지붕: 벽과 확실히 다른 기와·강판 색(주황 기와, 청회색, 녹색, 짙은 갈색)
     float rk = hash2(vec2(vStyle.y * 57.0, 1.7)); // 지붕 모양(맞배·모임)과 따로 고른다
@@ -311,9 +320,9 @@ if (vInfo.w < 2.5) {
     diffuseColor.rgb *= 0.9; // 옥상 기계실 벽
   }
 }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.28 * uUsage;\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * (1.0 - step(1.5, vSel)) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * 0.28 * uUsage;\ntotalEmissiveRadiance += roofPhoto * 0.3;\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.45) * winGlow * 0.9;\ntotalEmissiveRadiance += vec3(1.0, 0.7, 0.15) * (1.0 - step(1.5, vSel)) * vSel * (0.12 + 0.38 * (0.5 + 0.5 * sin(uTime * 6.0)));');
   };
-  m.customProgramCacheKey = () => 'facade-v9';
+  m.customProgramCacheKey = () => 'facade-v10';
   return m;
 }
 
@@ -396,24 +405,6 @@ export class BuildingLayer {
         } else if (b.h >= 7) {
           // 평지붕: 가장자리 난간벽(파라펫)
           for (const geo of parapet(b.rings[0], top, b.h >= 25 ? 1.1 : 0.8)) add(geo);
-          if (b.h >= 20 && area >= 250 && inPoly(b.cx, b.cz, b.rings)) {
-            // 옥상 설비: 계단·엘리베이터 기계실(코어), 냉각탑·실외기, 물탱크 — 건물 크기에 맞춰
-            const core = Math.sqrt(area);
-            const pw = THREE.MathUtils.clamp(core * 0.28, 3.5, 14), pd = THREE.MathUtils.clamp(pw * (0.45 + rnd * 0.3), 3, 9), ph = b.h >= 60 ? 4.5 : 3.2;
-            add(placeOn(new THREE.BoxGeometry(pw, ph, pd), obb, 0, 0, top + ph / 2));
-            const sx = Math.min(obb.w, 60) * 0.5, sz = Math.min(obb.d, 60) * 0.5;
-            if (obb.w > pw + 8) {
-              const k = THREE.MathUtils.clamp(Math.round(area / 900), 1, 4);
-              for (let t = 0; t < k; t++) {
-                const ox = ((t + 1) / (k + 1) - 0.5) * sx * 1.4, oz = (rnd > 0.5 ? 1 : -1) * Math.min(sz * 0.5, pd / 2 + 2.5);
-                if (Math.abs(ox) < pw / 2 + 1.5) continue;
-                const cw = 2.2 + hashUnit(t + rnd) * 1.8;
-                add(placeOn(new THREE.BoxGeometry(cw, 1.6, cw), obb, ox, oz, top + 0.8)); // 실외기·냉각탑
-              }
-            }
-            const tr = THREE.MathUtils.clamp(core * 0.05, 1.2, 2.6);
-            add(placeOn(new THREE.CylinderGeometry(tr, tr, 2.4, 14), obb, (rnd - 0.5) * pw * 0.6, 0, top + ph + 1.2)); // 물탱크(기계실 위)
-          }
         }
       }
       if (parts.length > 1) g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
@@ -439,7 +430,7 @@ export class BuildingLayer {
     this.colorAttr = merged.attributes.color;
     this.selAttr = new THREE.BufferAttribute(new Float32Array(merged.attributes.position.count), 1);
     merged.setAttribute('aSel', this.selAttr);
-    this.mesh = new THREE.Mesh(merged, facadeMaterial(this.uniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uUsage: { value: this._usageOn ? 1 : 0 } }));
+    this.mesh = new THREE.Mesh(merged, facadeMaterial(this.uniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uUsage: { value: this._usageOn ? 1 : 0 }, uRoofMap: { value: null }, uRoofOn: { value: 0 }, uHalf: { value: 1 } }));
     // 모서리 윤곽선: 건물 모양이 또렷하게 (클릭 판정에서는 빠짐)
     // 화면 기준 굵기(약 1.5 px)의 윤곽선 — 1 px 선보다 건물 모서리가 또렷하다
     yield;
@@ -564,6 +555,13 @@ export class BuildingLayer {
 
   /** 0 = 낮, 1 = 밤(창에 불이 켜짐) */
   setNight(v) { if (this.uniforms) this.uniforms.uNight.value = v; }
+  /** 옥상에 입힐 바닥 위성사진(tex, 구역 반 변 half m). on이 거짓이면 예전처럼 콘크리트·기와 색 */
+  setRoofMap(tex, half, on) {
+    if (!this.uniforms) return;
+    this.uniforms.uRoofMap.value = tex || null;
+    this.uniforms.uHalf.value = half || 1;
+    this.uniforms.uRoofOn.value = on && tex && !this.flat ? 1 : 0;
+  }
 
   dispose() {
     if (!this.mesh) return;

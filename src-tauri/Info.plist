@@ -4,5 +4,33 @@
 <dict>
   <key>NSLocationWhenInUseUsageDescription</key>
   <string>지도에서 내 위치를 보여 주는 데 씁니다.</string>
+  <!-- 화면이 http://localhost라 네이버 지도 SDK가 인증·스타일·타일을 http로 받는다: 이 주소들만 http를 허용한다 -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>naver.com</key>
+      <dict>
+        <key>NSIncludesSubdomains</key>
+        <true/>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+      <key>naver.net</key>
+      <dict>
+        <key>NSIncludesSubdomains</key>
+        <true/>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+      <key>pstatic.net</key>
+      <dict>
+        <key>NSIncludesSubdomains</key>
+        <true/>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+    </dict>
+  </dict>
 </dict>
 </plist>
