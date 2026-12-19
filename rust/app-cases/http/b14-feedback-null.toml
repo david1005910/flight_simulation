@@ -1,0 +1,16 @@
+[request]
+method = "POST"
+path = "/api/feedback"
+body = "null"
+
+[request.headers]
+Content-Type = "application/json"
+
+[response]
+status = 500
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

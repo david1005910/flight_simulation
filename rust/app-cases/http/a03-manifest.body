@@ -1,0 +1,14 @@
+{
+  "name": "Map3D Studio — 3D 지도",
+  "short_name": "Map3D",
+  "description": "실제 지형·건물 3D 지도와 대화형 에셋",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f2b2a",
+  "theme_color": "#1f2b2a",
+  "lang": "ko",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/route?start=126.9707%2C37.5547&goal=127%2C37"
+
+[response]
+status = 404
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

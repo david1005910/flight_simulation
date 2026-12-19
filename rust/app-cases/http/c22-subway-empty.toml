@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/subway?name=++%EC%97%AD+"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

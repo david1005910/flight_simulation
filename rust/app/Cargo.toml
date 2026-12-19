@@ -1,0 +1,30 @@
+profile = { release.lto = true, release.codegen-units = 1 }
+[package]
+name = "map3d-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Map3D Studio server (server.mjs in Rust): static files and the API proxy"
+rust-version = "1.97"
+
+[lib]
+name = "map3d_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "map3d-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = "2"
+futures = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+url = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time", "fs", "io-util", "sync"] }
+core-rs = { path = "../core-rs", default-features = false }
+socket2 = "0.5"
+reqwest = { version = "0.12.4", default-features = false, features = ["rustls-tls"] }
+
+[workspace]

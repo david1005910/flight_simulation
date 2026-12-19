@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/overpass?q=node%281%29%3Bout%3B"
+
+[response]
+status = 400
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

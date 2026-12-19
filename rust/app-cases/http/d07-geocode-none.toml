@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/geocode?q=ZZNONE+%EC%96%B4%EB%94%98%EA%B0%80"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

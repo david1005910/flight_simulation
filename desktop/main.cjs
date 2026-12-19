@@ -18,7 +18,7 @@ function portFree(p) {
     const s = net.createServer();
     s.once('error', () => res(false));
     s.once('listening', () => s.close(() => res(true)));
-    s.listen(p, '127.0.0.1');
+    s.listen(p); // 모든 주소(IPv4·IPv6)로 확인 — 다른 서버가 ::(IPv6)에서 쓰고 있어도 잡아낸다
   });
 }
 function freePort() {

@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/icons/icon.png"
+
+[response]
+status = 200
+binary = true
+optional_headers = []
+
+[response.headers]
+cache-control = "no-cache"
+content-type = "image/png"

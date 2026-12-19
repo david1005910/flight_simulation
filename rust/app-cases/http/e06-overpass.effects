@@ -1,0 +1,11 @@
+http POST http://sink/overpass-api.de/api/interpreter
+content-type: application/x-www-form-urlencoded;charset=UTF-8
+
+data=%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bnode%5B%22railway%22%3D%22station%22%5D%2837.5%2C126.9%2C37.6%2C127.0%29%3Bout%3B
+http POST http://sink/overpass.private.coffee/api/interpreter
+content-type: application/x-www-form-urlencoded;charset=UTF-8
+
+data=%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bnode%5B%22railway%22%3D%22station%22%5D%2837.5%2C126.9%2C37.6%2C127.0%29%3Bout%3B
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}

@@ -1,0 +1,82 @@
+# 사용자가 내린 결정만 적는다 (rust/DECISIONS.md).
+
+[[size]]
+unit = "server/core.mjs"
+max = 8
+adr = "ADR-014"
+date = "2026-12-19"
+reason = "JS 기본 동작(+x, ||, ?., String(), toFixed, V8 정렬, URLSearchParams, path.join, JSON 키 순서)을 다시 만드는 코드와 필드 많은 객체 리터럴 때문; 사용자 승인 2026-12-19"
+
+[[waive]]
+adr = "ADR-016"
+date = "2026-12-19"
+reason = "브라우저 UI(js/)는 JS로 남는다(사용자 결정, ADR-001~012의 범위): Rust로 옮기는 것은 서버뿐이고 브라우저는 같은 파일을 그대로 받는다. 사용자 승인 2026-12-19"
+pattern = "export:js/*, error:js/*"
+items = ["error:js/assets.js#AssetManager.add:throw new Error(`알 수 없는 에셋 종류: ${type}`);", "error:js/chat.js#ClaudeClient.ask:throw new Error('빈 응답');", "error:js/chat.js#ClaudeClient.ask:throw new Error('요청이 거절되었습니다.');", "error:js/data.js#api:throw new Error(j.error || `HTTP ${r.status}`);", "error:js/data.js#layerPois:throw e;", "error:js/data.js#overpass:throw e;", "error:js/data.js#overpass:throw e;~2", "error:js/data.js#overpass:throw last;", "error:js/data.js#overpass:throw last;~2", "error:js/data.js#overpass:throw new Error(`Overpass HTTP ${r.status}`);", "error:js/geo.js#fetchBitmap:throw new Error(`HTTP ${r.status}`);", "error:js/ground.js#renderRaster:throw e;", "error:js/main.js#(module):throw new Error('배열이 아닙니다');", "error:js/main.js#(module):throw new Error();", "error:js/main.js#geocode:throw new Error(`검색 실패 (HTTP ${r.status})`);", "error:js/main.js#locateMe:throw new Error();", "error:js/main.js#prepareRegion:throw e;", "error:js/main.js#prepareRegion:throw e;~2", "error:js/main.js#prepareRegion:throw new DOMException('aborted', 'AbortError');", "error:js/main.js#saveImage:throw new Error('이미지를 만들지 못했습니다');", "error:js/route.js#RouteTool.compute:throw new Error('route.err.noRoute');", "error:js/route.js#RouteTool.compute:throw new Error('route.err.same');", "error:js/route.js#RouteTool.compute:throw new Error(j.error || 'route.err.generic');", "error:js/route.js#RouteTool.compute:throw new Error(j.message || 'route.err.generic');", "error:js/terrain.js#loadHeights:throw e;", "error:js/vector.js#BuildingLayer.create:throw new DOMException('aborted', 'AbortError');", "error:js/vector.js#getTemplate:throw e;", "error:js/vector.js#getTemplate:throw new Error('타일 주소를 받지 못했습니다');", "error:js/vector.js#loadVector:throw e;", "export:js/assets.js#ASSET_TYPES", "export:js/assets.js#AssetManager.add", "export:js/assets.js#AssetManager.constructor", "export:js/assets.js#AssetManager.disposeObject", "export:js/assets.js#AssetManager.get", "export:js/assets.js#AssetManager.label", "export:js/assets.js#AssetManager.load", "export:js/assets.js#AssetManager.place", "export:js/assets.js#AssetManager.rebuild", "export:js/assets.js#AssetManager.remove", "export:js/assets.js#AssetManager.resolve", "export:js/assets.js#AssetManager.save", "export:js/assets.js#AssetManager.setFrame", "export:js/assets.js#AssetManager.spawn", "export:js/assets.js#AssetManager.summary", "export:js/assets.js#AssetManager.syncFromObject", "export:js/assets.js#AssetManager.update", "export:js/busroute.js#BUS_TYPE", "export:js/busroute.js#BusRoute.clear", "export:js/busroute.js#BusRoute.clearPath", "export:js/busroute.js#BusRoute.constructor", "export:js/busroute.js#BusRoute.resize", "export:js/busroute.js#BusRoute.setBuses", "export:js/busroute.js#BusRoute.setPath", "export:js/busroute.js#BusRoute.tick", "export:js/busroute.js#CONGESTION", "export:js/busroute.js#busColor", "export:js/busroute.js#busTypeName", "export:js/categories.js#MED_KINDS", "export:js/categories.js#PAINT_COLORS", "export:js/categories.js#STORE_CATS", "export:js/categories.js#TOUR_CATS", "export:js/categories.js#USAGE", "export:js/categories.js#USAGE_BY_ID", "export:js/categories.js#classifyPoi", "export:js/categories.js#nearestPaint", "export:js/categories.js#paintColor", "export:js/categories.js#storeCatFromSbiz", "export:js/categories.js#usageFromLanduse", "export:js/categories.js#usageFromOsmTags", "export:js/categories.js#usageFromPoi", "export:js/categories.js#usageFromRegister", "export:js/chat.js#CMDS", "export:js/chat.js#ChatPanel.add", "export:js/chat.js#ChatPanel.bindSettings", "export:js/chat.js#ChatPanel.constructor", "export:js/chat.js#ChatPanel.greet", "export:js/chat.js#ChatPanel.handle", "export:js/chat.js#ChatPanel.loadSettings", "export:js/chat.js#ChatPanel.saveSettings", "export:js/chat.js#ChatPanel.setBusy", "export:js/chat.js#ChatPanel.updateMode", "export:js/chat.js#ChatPanel.useClaude", "export:js/chat.js#ClaudeClient.ask", "export:js/chat.js#ClaudeClient.constructor", "export:js/chat.js#ClaudeClient.ensure", "export:js/chat.js#ClaudeClient.reset", "export:js/chat.js#parseLocal", "export:js/data.js#buildingRegister", "export:js/data.js#busArrivals", "export:js/data.js#busPositions", "export:js/data.js#busRouteInfo", "export:js/data.js#busRoutesAt", "export:js/data.js#layerPois", "export:js/data.js#lineKind", "export:js/data.js#nearbyBusStops", "export:js/data.js#nearbyPhotos", "export:js/data.js#nearbyStations", "export:js/data.js#nearbyTour", "export:js/data.js#nearbyWiki", "export:js/data.js#osmBuildingOutlines", "export:js/data.js#osmBuildingTags", "export:js/data.js#reverseGeocode", "export:js/data.js#serverStatus", "export:js/data.js#shortLine", "export:js/data.js#subwayArrivals", "export:js/data.js#subwayData", "export:js/data.js#subwayLineColor", "export:js/data.js#tourPhotos", "export:js/data.js#wikiSummary", "export:js/flight.js#Flight.axis", "export:js/flight.js#Flight.checkEdge", "export:js/flight.js#Flight.collide", "export:js/flight.js#Flight.constructor", "export:js/flight.js#Flight.crash", "export:js/flight.js#Flight.dirFlat", "export:js/flight.js#Flight.key", "export:js/flight.js#Flight.msg", "export:js/flight.js#Flight.reset", "export:js/flight.js#Flight.setHold", "export:js/flight.js#Flight.setLanded", "export:js/flight.js#Flight.setTarget", "export:js/flight.js#Flight.speedRange", "export:js/flight.js#Flight.start", "export:js/flight.js#Flight.stepDrone", "export:js/flight.js#Flight.stepPlane", "export:js/flight.js#Flight.stop", "export:js/flight.js#Flight.targetKmh", "export:js/flight.js#Flight.update", "export:js/flight.js#Flight.updateCamera", "export:js/flight.js#Flight.updateHud", "export:js/geo.js#EARTH_C", "export:js/geo.js#Frame.constructor", "export:js/geo.js#Frame.contains", "export:js/geo.js#Frame.nb", "export:js/geo.js#Frame.tileRange", "export:js/geo.js#Frame.toLocal", "export:js/geo.js#Frame.toLonLat", "export:js/geo.js#fetchBitmap", "export:js/geo.js#norm", "export:js/geo.js#unnorm", "export:js/ground.js#GROUNDS", "export:js/ground.js#VWORLD_GROUNDS", "export:js/ground.js#loadGround", "export:js/i18n.js#LANGS", "export:js/i18n.js#applyI18n", "export:js/i18n.js#getLang", "export:js/i18n.js#initLang", "export:js/i18n.js#setLang", "export:js/i18n.js#t", "export:js/memos.js#MEMO_COLORS", "export:js/memos.js#MEMO_LIMIT", "export:js/memos.js#Memos.add", "export:js/memos.js#Memos.applyAll", "export:js/memos.js#Memos.constructor", "export:js/memos.js#Memos.edit", "export:js/memos.js#Memos.remove", "export:js/memos.js#Memos.removeAll", "export:js/memos.js#Memos.save", "export:js/memos.js#Memos.setFrame", "export:js/memos.js#Memos.setStyle", "export:js/memos.js#Memos.setVisible", "export:js/memos.js#Memos.spawn", "export:js/overlay.js#Overlay.add", "export:js/overlay.js#Overlay.clear", "export:js/overlay.js#Overlay.constructor", "export:js/overlay.js#Overlay.remove", "export:js/overlay.js#Overlay.update", "export:js/pdf.js#exportPdf", "export:js/pois.js#PoiLayer.clear", "export:js/pois.js#PoiLayer.constructor", "export:js/pois.js#PoiLayer.counts", "export:js/pois.js#PoiLayer.set", "export:js/pois.js#PoiLayer.setEnabled", "export:js/pois.js#PoiLayer.setVisible", "export:js/route.js#RouteTool.clear", "export:js/route.js#RouteTool.compute", "export:js/route.js#RouteTool.constructor", "export:js/route.js#RouteTool.pickables", "export:js/route.js#RouteTool.placeMarker", "export:js/route.js#RouteTool.redraw", "export:js/route.js#RouteTool.resize", "export:js/route.js#RouteTool.set", "export:js/route.js#RouteTool.setFrame", "export:js/route.js#RouteTool.setStyle", "export:js/route.js#RouteTool.swap", "export:js/streetview.js#StreetView.aim", "export:js/streetview.js#StreetView.close", "export:js/streetview.js#StreetView.constructor", "export:js/streetview.js#StreetView.dir", "export:js/streetview.js#StreetView.fit", "export:js/streetview.js#StreetView.isOpen", "export:js/streetview.js#StreetView.local", "export:js/streetview.js#StreetView.makeMini", "export:js/streetview.js#StreetView.markerHtml", "export:js/streetview.js#StreetView.message", "export:js/streetview.js#StreetView.open", "export:js/streetview.js#StreetView.place", "export:js/streetview.js#StreetView.renderLinks", "export:js/streetview.js#StreetView.size", "export:js/streetview.js#StreetView.syncPov", "export:js/streetview.js#StreetView.updateMini", "export:js/streetview.js#loadNaver", "export:js/subway.js#SubwayLines.clear", "export:js/subway.js#SubwayLines.constructor", "export:js/subway.js#SubwayLines.resize", "export:js/subway.js#SubwayLines.set", "export:js/subway.js#SubwayLines.setLabels", "export:js/subway.js#SubwayLines.setLabelsVisible", "export:js/subway.js#SubwayLines.setVisible", "export:js/sun.js#PRESETS", "export:js/sun.js#riseSet", "export:js/sun.js#sunPosition", "export:js/sun.js#tzOffset", "export:js/terrain.js#dsmToDtm", "export:js/terrain.js#loadHeights", "export:js/types.js#ASSET_TYPES", "export:js/vector.js#BuildingLayer._build", "export:js/vector.js#BuildingLayer.baseColor", "export:js/vector.js#BuildingLayer.clearPaint", "export:js/vector.js#BuildingLayer.colorOf", "export:js/vector.js#BuildingLayer.constructor", "export:js/vector.js#BuildingLayer.create", "export:js/vector.js#BuildingLayer.dispose", "export:js/vector.js#BuildingLayer.numbers", "export:js/vector.js#BuildingLayer.pick", "export:js/vector.js#BuildingLayer.recolor", "export:js/vector.js#BuildingLayer.recolorAll", "export:js/vector.js#BuildingLayer.select", "export:js/vector.js#BuildingLayer.setNight", "export:js/vector.js#BuildingLayer.setPaint", "export:js/vector.js#BuildingLayer.tick", "export:js/vector.js#BuildingLayer.updateSelOutline", "export:js/vector.js#BuildingLayer.usageOn", "export:js/vector.js#GridIndex.constructor", "export:js/vector.js#GridIndex.find", "export:js/vector.js#applyDetailedOutlines", "export:js/vector.js#buildingLabels", "export:js/vector.js#loadVector", "export:js/vector.js#pointInRing"]
+
+[[waive]]
+adr = "ADR-017"
+date = "2026-12-19"
+reason = "녹화는 테스트 키(test.env)로만 했다. 키 없는 설정(빈 env 파일, 바깥 호출 막음)으로 Node와 Rust에 26개 경로(status, 모든 키 필요 API, vwtile, nvstatic, reverse, overpass, geocode, 없는 api, visitors)를 보내 상태 코드·본문·Content-Type이 모두 같음을 확인했다(2026-12-19). MAP3D_HOST는 lift 뒤 Rust 바이너리가 같은 뜻으로 읽는다. MAP3D_SNAPSHOT(_WAIT)은 데스크톱 앱 것으로 Tauri 단계에서 옮긴다. 사용자 승인 2026-12-19"
+pattern = "error:server.mjs*, error:server/core.mjs*, env:*"
+items = ["env:DATA_GO_KR_KEY", "env:GOOGLE_MAPS_KEY", "env:MAP3D_DATA_DIR", "env:MAP3D_ENV_FILE", "env:MAP3D_HOST", "env:MAP3D_SNAPSHOT", "env:MAP3D_SNAPSHOT_WAIT", "env:MAP3D_UPSTREAM", "env:NAVER_CLIENT_ID", "env:NAVER_CLIENT_SECRET", "env:SEOUL_BUS_KEY", "env:SEOUL_SUBWAY_KEY", "env:VWORLD_DOMAIN", "env:VWORLD_KEY", "error:server.mjs#address:throw Object.assign(new Error('VWORLD_KEY 없음'), { status: 50", "error:server.mjs#arrivals:throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status:", "error:server.mjs#bus:throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status:", "error:server.mjs#buspos:throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status:", "error:server.mjs#busroute:throw Object.assign(new Error('SEOUL_BUS_KEY 없음'), { status:", "error:server.mjs#busroute:throw Object.assign(new Error('노선 정보 없음'), { status: 404 });", "error:server.mjs#dataGoItems:throw e;", "error:server.mjs#medical:throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status", "error:server.mjs#overpass:throw Object.assign(new Error('잘못된 질의'), { status: 400 });", "error:server.mjs#overpass:throw Object.assign(new Error(`Overpass 서버 모두 실패 (${last?.me", "error:server.mjs#register:throw Object.assign(new Error('VWORLD_KEY·DATA_GO_KR_KEY 필요'", "error:server.mjs#retry:throw e;", "error:server.mjs#reverse:throw Object.assign(new Error('좌표'), { status: 400 });", "error:server.mjs#route:throw Object.assign(new Error('NAVER_CLIENT_ID/SECRET 없음'), ", "error:server.mjs#route:throw Object.assign(new Error('좌표 형식'), { status: 400 });", "error:server.mjs#route:throw e;", "error:server.mjs#search:throw Object.assign(new Error('VWORLD_KEY 없음'), { status: 50", "error:server.mjs#store:throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status", "error:server.mjs#subway:throw Object.assign(new Error('SEOUL_SUBWAY_KEY 없음'), { stat", "error:server.mjs#tour:throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status", "error:server.mjs#tourphotos:throw Object.assign(new Error('DATA_GO_KR_KEY 없음'), { status", "error:server.mjs#upstream:throw e;", "error:server.mjs#upstream:throw e;~2", "error:server.mjs#upstream:throw e;~3", "error:server/core.mjs#adaptRoute:throw new Error(j?.message || '경로 없음');", "error:server/core.mjs#adaptSubway:throw new Error(j?.errorMessage?.message || j?.message || co", "error:server/core.mjs#dataGoItems:throw new Error(/ResourceLimit|pool/i.test(msg) ? '공공데이터 서버가", "error:server/core.mjs#overpassBody:throw new Error(`${host} ${body.remark.slice(0, 80)}`);", "error:server/core.mjs#overpassBody:throw new Error(`${host} ${status}`);"]
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "export"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "partial"
+obligations = 244
+unlisted = 31
+fingerprint = "229509913d0d2bbe"
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "command"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "unknown"
+obligations = 0
+unlisted = 32
+fingerprint = "e4d85b4494b3380c"
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "flag"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "unknown"
+obligations = 0
+unlisted = 32
+fingerprint = "e4d85b4494b3380c"
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "route"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "unknown"
+obligations = 0
+unlisted = 35
+fingerprint = "51ace318535838ac"
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "env"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "partial"
+obligations = 15
+unlisted = 33
+fingerprint = "e626e2e97bb7fe4c"
+
+[[attest]]
+adr = "ADR-018"
+date = "2026-12-19"
+family = "error-path"
+reason = "목록을 다 셀 수 없는 곳은 desktop/main.cjs(Electron)의 31~35곳으로, Tauri 단계에서 따로 옮기고 그때 확인한다. 서버의 경로는 MAP.md의 묶음 A~D(정적 파일, status, feedback, visitors, 공공데이터 API, search, geocode, vwtile, nvstatic, overpass)가 전부이고 82개 녹화와 키 없음 비교로 다룬다. 서버의 명령줄 플래그는 없고, 환경 변수는 PORT, MAP3D_HOST/ROOT/ENV_FILE/DATA_DIR/UPSTREAM과 .env 키들이다. 사용자 승인 2026-12-19"
+state = "partial"
+obligations = 58
+unlisted = 31
+fingerprint = "e2c2b2e5d08eefd5"

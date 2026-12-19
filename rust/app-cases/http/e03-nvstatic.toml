@@ -1,0 +1,12 @@
+[request]
+method = "GET"
+path = "/api/nvstatic?maptype=basic&level=16&w=512&h=512&center=126.978%2C37.5665&lang=en"
+
+[response]
+status = 502
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

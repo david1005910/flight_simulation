@@ -1,0 +1,16 @@
+[request]
+method = "POST"
+path = "/api/feedback"
+body = '{"text": "spam", "website": "x"}'
+
+[request.headers]
+Content-Type = "application/json"
+
+[response]
+status = 200
+literal = ["effects"]
+optional_headers = []
+
+[response.headers]
+cache-control = "no-store"
+content-type = "application/json; charset=utf-8"

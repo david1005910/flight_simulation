@@ -5,7 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm start   # node server.mjs → http://localhost:5173/  (PORT env overrides)
+npm start        # Rust 서버(rust/app, cargo 필요) → http://localhost:5173/  (PORT, MAP3D_HOST env)
+npm run start:node  # 예전 Node 서버(server.mjs, 참고용으로 남김)
+npm run app         # 데스크톱 앱(Tauri, src-tauri/) 개발 실행 — Rust 서버 lib을 품고 http://localhost:5173 창을 연다
+npm run app:mac     # 맥 arm64·x64 .app/.dmg (Windows는 GitHub Actions `desktop` 워크플로)
 npm test    # node test/parser.test.mjs — checks the built-in chat parser (parseLocal)
 ```
 
@@ -17,7 +20,7 @@ npm test    # node test/parser.test.mjs — checks the built-in chat parser (par
 
 A browser 3D map: a square region (200–3000 m) of real terrain, ground imagery and extruded buildings, rendered with three.js. It has a left settings panel, a center 3D view and a right chat panel ("asset assistant"). UI text, comments and README are in Korean.
 
-**Server (`server.mjs`)** is a dependency-free Node HTTP server. It does three jobs:
+**Server** is the Rust app in `rust/app` (lib `map3d_server` + bin `map3d-server`; pure logic in `rust/core-rs`, a port of `server/core.mjs`). `server.mjs` is the original Node version, kept as the reference the Rust port was recorded against (`rust/app-cases/`, `rust/MAP.md`); a behavior change goes into both, then `rust-anything app replay . --build rust/app/target/release/map3d-server` must stay 82/82. It It does three jobs:
 1. Serves static files. Dotfiles and `data/` are blocked.
 2. Proxies public APIs whose keys must stay server-side. Keys are read from `.env`; see `.env.example`: V-World, data.go.kr, Seoul bus/subway, Naver. Routes are `GET /api/<name>?…`, dispatched through the `api` object. Special cases are `/api/vwtile/...` (WMTS tiles), `/api/nvstatic` (Naver static map), `POST /api/feedback` and `/api/visitors` (writes `data/visitors.json`). `upstream()` adds an in-memory cache and a per-bucket daily call limit. Nominatim calls are throttled to 1/s.
 3. `/api/status` reports which keys exist. **Every key-dependent feature must degrade to public/OSM data when its key is missing.** The client reads `serverStatus()` (`js/data.js`) and disables options such as the V-World map source.

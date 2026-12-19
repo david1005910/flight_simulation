@@ -1,0 +1,7 @@
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&type=place&format=json&key=TEST-VWORLD-KEY
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&type=district&format=json&key=TEST-VWORLD-KEY&category=L4
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&type=address&format=json&key=TEST-VWORLD-KEY&category=road
+http GET http://sink/api.vworld.kr/req/search/~service=search&request=search&version=2.0&crs=EPSG%3A4326&size=25&page=1&type=address&format=json&key=TEST-VWORLD-KEY&category=parcel
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}

@@ -1,0 +1,7 @@
+[request]
+method = "GET"
+path = "/.git/config"
+
+[response]
+status = 403
+optional_headers = []

@@ -1,0 +1,5 @@
+http GET http://sink/api.vworld.kr/req/data/~service=data&request=GetFeature&data=LP_PA_CBND_BUBUN&geomFilter=POINT%28126.978+37.5665%29&geometry=false&attribute=true&crs=EPSG%3A4326&format=json&key=TEST-VWORLD-KEY
+http GET http://sink/apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo/~serviceKey=TEST-DATAGO-KEY&sigunguCd=11140&bjdongCd=10300&platGbCd=0&bun=0031&ji=0000&numOfRows=30&pageNo=1&_type=json
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}

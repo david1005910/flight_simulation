@@ -1,0 +1,739 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "server/core.mjs",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "core-rs",
+  "exports": [
+    {
+      "name": "parseEnv",
+      "file": "server/core.mjs",
+      "line": 11,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Record<string, string>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "upstreamUrl",
+      "file": "server/core.mjs",
+      "line": 26,
+      "params": [
+        {
+          "name": "base",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "url",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "qs",
+      "file": "server/core.mjs",
+      "line": 37,
+      "params": [
+        {
+          "name": "o",
+          "ts_type": "Record<string, any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "num",
+      "file": "server/core.mjs",
+      "line": 48,
+      "params": [
+        {
+          "name": "v",
+          "ts_type": "string | null",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "lo",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "hi",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "dataGoItems",
+      "file": "server/core.mjs",
+      "line": 58,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "cacheable",
+      "file": "server/core.mjs",
+      "line": 73,
+      "params": [
+        {
+          "name": "body",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "staticTarget",
+      "file": "server/core.mjs",
+      "line": 84,
+      "params": [
+        {
+          "name": "root",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "path",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptSearch",
+      "file": "server/core.mjs",
+      "line": 99,
+      "params": [
+        {
+          "name": "place",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "district",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "road",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "parcel",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "vworldItems",
+      "file": "server/core.mjs",
+      "line": 115,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptNominatim",
+      "file": "server/core.mjs",
+      "line": 122,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptPhoton",
+      "file": "server/core.mjs",
+      "line": 131,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptWiki",
+      "file": "server/core.mjs",
+      "line": 141,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "lang",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "variants",
+      "file": "server/core.mjs",
+      "line": 158,
+      "params": [
+        {
+          "name": "q",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "geocodeTries",
+      "file": "server/core.mjs",
+      "line": 169,
+      "params": [
+        {
+          "name": "q0",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "geocodeRank",
+      "file": "server/core.mjs",
+      "line": 194,
+      "params": [
+        {
+          "name": "q0",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "nearLat",
+          "ts_type": "number | null",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "nearLon",
+          "ts_type": "number | null",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "QV",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "all",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "debug",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any> | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptReverse",
+      "file": "server/core.mjs",
+      "line": 243,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptAddress",
+      "file": "server/core.mjs",
+      "line": 254,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parcelInfo",
+      "file": "server/core.mjs",
+      "line": 264,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "pnuQuery",
+      "file": "server/core.mjs",
+      "line": 275,
+      "params": [
+        {
+          "name": "pnu",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptRegister",
+      "file": "server/core.mjs",
+      "line": 284,
+      "params": [
+        {
+          "name": "items",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptTour",
+      "file": "server/core.mjs",
+      "line": 297,
+      "params": [
+        {
+          "name": "items",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "tourPhotoPick",
+      "file": "server/core.mjs",
+      "line": 310,
+      "params": [
+        {
+          "name": "places",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "tourPhotoPlace",
+      "file": "server/core.mjs",
+      "line": 320,
+      "params": [
+        {
+          "name": "it",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "imgItems",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "tourPhotoSort",
+      "file": "server/core.mjs",
+      "line": 333,
+      "params": [
+        {
+          "name": "out",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptStore",
+      "file": "server/core.mjs",
+      "line": 342,
+      "params": [
+        {
+          "name": "all",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptMedical",
+      "file": "server/core.mjs",
+      "line": 355,
+      "params": [
+        {
+          "name": "hosp",
+          "ts_type": "Array<any>",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "pharm",
+          "ts_type": "Array<any> | null",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "stationName",
+      "file": "server/core.mjs",
+      "line": 370,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptSubway",
+      "file": "server/core.mjs",
+      "line": 379,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptBus",
+      "file": "server/core.mjs",
+      "line": 391,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptArrivals",
+      "file": "server/core.mjs",
+      "line": 400,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptBusroute",
+      "file": "server/core.mjs",
+      "line": 417,
+      "params": [
+        {
+          "name": "id",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "info",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "path",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptBuspos",
+      "file": "server/core.mjs",
+      "line": 433,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Array<any>",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "adaptRoute",
+      "file": "server/core.mjs",
+      "line": 442,
+      "params": [
+        {
+          "name": "j",
+          "ts_type": "any",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "overpassBody",
+      "file": "server/core.mjs",
+      "line": 455,
+      "params": [
+        {
+          "name": "host",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "status",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "any",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

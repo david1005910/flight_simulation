@@ -1,0 +1,12 @@
+http GET http://sink/apis.data.go.kr/B551011/KorService2/locationBasedList2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&mapX=126.97&mapY=37.57&radius=900&arrange=E&numOfRows=30&pageNo=1&contentTypeId=12
+http GET http://sink/apis.data.go.kr/B551011/KorService2/locationBasedList2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&mapX=126.97&mapY=37.57&radius=900&arrange=E&numOfRows=30&pageNo=1&contentTypeId=14
+http GET http://sink/apis.data.go.kr/B551011/KorService2/locationBasedList2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&mapX=126.97&mapY=37.57&radius=900&arrange=E&numOfRows=30&pageNo=1&contentTypeId=15
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=999&imageYN=Y&numOfRows=100&pageNo=1
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=999&imageYN=Y&numOfRows=100&pageNo=1
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=264337&imageYN=Y&numOfRows=100&pageNo=1
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=264337&imageYN=Y&numOfRows=100&pageNo=1
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=126508&imageYN=Y&numOfRows=100&pageNo=1
+http GET http://sink/apis.data.go.kr/B551011/KorService2/detailImage2/~serviceKey=TEST-DATAGO-KEY&MobileOS=ETC&MobileApp=Map3DStudio&_type=json&contentId=126508&imageYN=Y&numOfRows=100&pageNo=1
+db
+{"total":2}{"at":"[..]","text":"좋아요 😀","lang":"ko"}
+{"at":"[..]","text":"가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가","lang":""}
